@@ -84,6 +84,10 @@ Pro Quelldatei entsteht eine Arbeitsmappe mit drei Blättern:
    Menge, Einzelpreis, Gesamtpreis, Langtext (mit Filter und Fixierung der Kopfzeile)
 3. **Summen** – alle Positionen mit Gesamtpreis und Gesamtsumme
 
+Die Preise sind als Excel-Formeln hinterlegt: Gesamtpreis = Menge × Einzelpreis,
+Gruppen-Summen als SUM-Formeln ueber ihre Positionen, Gesamtsumme als SUM-Formel.
+Bei Dateien ohne Preise (z. B. Aufmass) bleiben die Spalten leer.
+
 ## Grenzen / Hinweise
 
 - GAEB 2000 ist ein altes, regional unterschiedlich gepflegtes Format; exoticere

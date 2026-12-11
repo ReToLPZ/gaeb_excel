@@ -785,8 +785,10 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
         cell.alignment = Alignment(horizontal="center", vertical="center")
         cell.border = BORDER
 
+    zeilen_info: list[tuple[str, str, int]] = []
+    pos_zeilen: dict[int, int] = {}
+    gp_zellen: dict[int, bool] = {}
     for pos in doc.positionen:
-        gp = pos.gp_berechnet
         ws.append([
             pos.pos_nr,
             pos.pos_typ
@@ -797,18 +799,40 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
             pos.einheit,
             _fmt_zahl(pos.menge),
             _fmt_zahl(pos.ep),
-            _fmt_zahl(gp),
+            _fmt_zahl(pos.gp_berechnet),
             pos.langtext,
         ])
         row_idx = ws.max_row
+        zeilen_info.append((pos.typ, pos.pos_nr, row_idx))
+        pos_zeilen[id(pos)] = row_idx
         if pos.typ in {"Gruppe", "Unterguppe", "Gewerk"}:
             for cell in ws[row_idx]:
                 cell.fill = GROUP_FILL
                 cell.font = SUM_FONT
+            ws.cell(row=row_idx, column=7).number_format = "#,##0.00"
         elif pos.typ == "Position":
             ws.cell(row=row_idx, column=5).number_format = "#,##0.00"
             ws.cell(row=row_idx, column=6).number_format = "#,##0.0000"
             ws.cell(row=row_idx, column=7).number_format = "#,##0.00"
+            if pos.gp is None and pos.menge is not None and pos.ep is not None:
+                ws.cell(row=row_idx, column=7).value = f"=E{row_idx}*F{row_idx}"
+        gp_zellen[row_idx] = ws.cell(row=row_idx, column=7).value not in (None, "")
+
+    for typ_g, nr_g, zeile_g in reversed(zeilen_info):
+        if typ_g not in {"Gruppe", "Unterguppe", "Gewerk"} or not nr_g:
+            continue
+        tiefe = len(nr_g.split("."))
+        mitglieder = [
+            z for typ, nr, z in zeilen_info
+            if typ in {"Position", "Gruppe", "Unterguppe", "Gewerk"} and nr
+            and nr.startswith(nr_g + ".") and len(nr.split(".")) == tiefe + 1
+            and gp_zellen.get(z)
+        ]
+        if mitglieder:
+            ws.cell(row=zeile_g, column=7).value = (
+                "=SUM(" + ",".join(f"G{z}" for z in mitglieder) + ")"
+            )
+            gp_zellen[zeile_g] = True
 
     breiten = [12, 17, 55, 8, 12, 16, 16, 50]
     for idx, width in enumerate(breiten, start=1):
@@ -823,15 +847,13 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
         cell.fill = HEADER_FILL
         cell.font = HEADER_FONT
 
-    gesamt = 0.0
     for pos in reversed(doc.positionen):
         if pos.typ != "Position":
             continue
-        gp = pos.gp_berechnet or 0.0
-        gesamt += gp
         label = f"{pos.pos_nr} {pos.kurztext}".strip()
-        ws_sum.append([pos.ebene, label, gp])
-    ws_sum.append(["", "GESAMT", round(gesamt, 2)])
+        quelle = pos_zeilen.get(id(pos))
+        ws_sum.append([pos.ebene, label, f"=Positionen!G{quelle}" if quelle else ""])
+    ws_sum.append(["", "GESAMT", f"=SUM(C2:C{ws_sum.max_row})" if ws_sum.max_row >= 2 else ""])
     for cell in ws_sum[ws_sum.max_row]:
         cell.font = SUM_FONT
     ws_sum.column_dimensions["B"].width = 60
