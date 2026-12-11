@@ -84,7 +84,8 @@ Pro Quelldatei entsteht eine Arbeitsmappe mit drei Blättern:
    (mit Filter und Fixierung der Kopfzeile); Bedarfspositionen ohne Gesamtbetrag (E)
    und Textpositionen erhalten keinen Gesamtpreis
 3. **Summen** – alle Gruppen mit ihren Summen, darunter der Kalkulationsblock:
-   LV-Summe netto, Nachlass in %/absolut, Pauschalsumme, Zwischensumme, USt. und Bruttosumme
+   LV-Summe netto, Nachlass in %/absolut, Pauschalsumme, Zwischensumme, USt. und Bruttosumme;
+   ist eine Pauschalsumme angegeben, ersetzt sie die Berechnung (Zwischensumme = Pauschalsumme)
 
 Die Preise sind als Excel-Formeln hinterlegt: Gesamtpreis = Menge × Einzelpreis,
 Gruppen-Summen als SUM-Formeln ueber ihre Positionen, Gesamtsumme als SUM-Formel.

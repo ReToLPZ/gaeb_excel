@@ -874,7 +874,8 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
         nachlass_abs = ws_sum.max_row
         ws_sum.append(["", "Pauschalsumme:", ""])
         pauschal = ws_sum.max_row
-        ws_sum.append(["", "Zwischensumme:", f"=C{netto}-C{nachlass_abs}+C{pauschal}"])
+        ws_sum.append(["", "Zwischensumme:",
+                       f'=IF(C{pauschal}<>"",C{pauschal},C{netto}-C{nachlass_abs})'])
         zwischensumme = ws_sum.max_row
         ws_sum.append(["", "USt. (%):", ""])
         prozent_zeilen.add(ws_sum.max_row)
