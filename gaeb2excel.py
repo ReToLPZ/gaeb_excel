@@ -603,7 +603,51 @@ def _batch(quelle: Path, ausgabe_dir: Path) -> int:
     return 1 if fehler else 0
 
 
+def _datei_dialog() -> str | None:
+    """Datei-Auswahl-Dialog (für Doppelklick auf die EXE ohne Argumente)."""
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+    except Exception:
+        return None
+    try:
+        root = tk.Tk()
+        root.withdraw()
+        pfad = filedialog.askopenfilename(
+            title="GAEB-Datei auswählen",
+            filetypes=[
+                ("GAEB/XML-Dateien", "*.xml"),
+                ("GAEB-2000-Dateien", "*.txt"),
+                ("Alle Dateien", "*.*"),
+            ],
+        )
+        root.destroy()
+        return pfad or None
+    except Exception:
+        return None
+
+
+def _warten_bei_doppelklick() -> None:
+    """Bei Doppelklick-Start kurz auf Enter warten, sonst schließt das Fenster sofort."""
+    try:
+        if sys.stdin is not None and sys.stdin.isatty():
+            input("\nEnter zum Beenden drücken...")
+    except (EOFError, OSError):
+        pass
+
+
 def main(argv: Iterable[str] | None = None) -> int:
+    interaktiv = False
+    if argv is None:
+        argv = sys.argv[1:]
+        if not argv:
+            auswahl = _datei_dialog()
+            if not auswahl:
+                print("Keine Datei ausgewählt.")
+                return 1
+            argv = [auswahl]
+            interaktiv = True
+
     parser = argparse.ArgumentParser(
         prog="gaeb2excel",
         description="GAEB-Dateien (GAEB 2000 und GAEB XML) nach Excel (.xlsx) konvertieren.",
@@ -640,6 +684,8 @@ def main(argv: Iterable[str] | None = None) -> int:
 
     n = len([p for p in doc.positionen if p.typ == "Position"])
     print(f"Fertig: {ziel} ({n} Positionen, {len(doc.positionen)} Zeilen)")
+    if interaktiv:
+        _warten_bei_doppelklick()
     return 0
 
 

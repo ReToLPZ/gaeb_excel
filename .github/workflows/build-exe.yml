@@ -1,0 +1,45 @@
+name: Windows-EXE bauen
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Abhängigkeiten installieren
+        run: pip install pyinstaller openpyxl
+
+      - name: Smoke-Test mit Beispieldateien
+        run: |
+          python gaeb2excel.py tests/sample_x31.xml
+          python gaeb2excel.py tests/sample_d83.D83 -o tests/sample_d83.xlsx
+
+      - name: EXE bauen
+        run: pyinstaller --onefile --name gaeb2excel gaeb2excel.py
+
+      - name: EXE testen
+        run: dist\gaeb2excel.exe tests\sample_d83.D83 -o tests\exe_test.xlsx
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gaeb2excel-windows
+          path: dist/gaeb2excel.exe
+
+      - name: Release-Anhang (bei Tag-Push)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/gaeb2excel.exe

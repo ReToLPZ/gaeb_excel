@@ -19,6 +19,17 @@ kaum eine Rolle.
 pip install openpyxl
 ```
 
+## Windows-EXE (ohne Python-Installation)
+
+Das Repository enthält einen GitHub-Actions-Workflow (`.github/workflows/build-exe.yml`),
+der bei jedem Tag-Push (`v*`) automatisch eine eigenständige `gaeb2excel.exe` für
+Windows baut und an das Release anhängt:
+
+1. Unter **Releases** die Version (z. B. `v1.0.0`) öffnen
+2. `gaeb2excel.exe` herunterladen – kein Python, keine Installation nötig
+3. GAEB-Datei auf die EXE **ziehen** (oder EXE doppelklicken und Datei auswählen)
+4. Die Excel-Datei entsteht neben der GAEB-Datei
+
 ## Nutzung
 
 ```bash
