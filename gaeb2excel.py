@@ -29,7 +29,7 @@ except ImportError:
     sys.exit("Bitte zuerst installieren:  pip install openpyxl")
 
 
-GAEB_ENDUNGEN = re.compile(r"^\.[daxp][0-9]{2}$")
+GAEB_ENDUNGEN = re.compile(r"^\.[a-z]?[0-9]{2}$")
 
 
 def _sieht_aus_wie_xml(kopf: str) -> bool:
@@ -650,6 +650,8 @@ def _batch(quelle: Path, ausgabe_dir: Path) -> int:
             schreibe_excel(doc, ziel)
             n = len([p for p in doc.positionen if p.typ == "Position"])
             print(f"OK   {datei.name} -> {ziel} ({n} Positionen)")
+            if n == 0:
+                _diagnose(datei)
         except Exception as exc:
             fehler += 1
             print(f"FEHLER {datei.name}: {exc}", file=sys.stderr)
@@ -798,7 +800,8 @@ def main(argv: Iterable[str] | None = None) -> int:
     n = len([p for p in doc.positionen if p.typ == "Position"])
     if n == 0:
         print("WARNUNG: Keine Positionen gefunden - die Excel-Datei bleibt leer.", file=sys.stderr)
-        print("Hinweis: Mit 'gaeb2excel --pruefen DATEI' kannst du die Datei analysieren.", file=sys.stderr)
+        print("Automatische Analyse der Datei:", file=sys.stderr)
+        _diagnose(eingabe)
     print(f"Fertig: {ziel} ({n} Positionen, {len(doc.positionen)} Zeilen)")
     if interaktiv:
         _warten_bei_doppelklick()
