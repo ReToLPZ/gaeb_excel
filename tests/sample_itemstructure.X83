@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<GAEB>
+  <PrjInfo>
+    <PrjNm>Elektroinstallation Test</PrjNm>
+  </PrjInfo>
+  <BoQ>
+    <BoQBody>
+      <BoQCtgy RNoPrj="01">
+        <LabPrj>Elektroinstallation</LabPrj>
+        <BoQBody>
+          <Itemlist>
+            <Item RNoPrj="01.01.001">
+              <Qty>
+                <Qu>m</Qu>
+                <Qtyval>125,50</Qtyval>
+              </Qty>
+              <CodeText>Kabel NYY-J 3x1,5 verlegen</CodeText>
+              <Description>
+                <CompleteText>
+                  <OutLineTxt><TextOutLnTxt>inkl. Befestigungsmaterial</TextOutLnTxt></OutLineTxt>
+                </CompleteText>
+              </Description>
+            </Item>
+            <Item RNoPrj="01.01.002">
+              <Qty>
+                <Qu>Stk</Qu>
+                <Qtyval>24</Qtyval>
+              </Qty>
+              <CodeText>Schalter UP embeden</CodeText>
+            </Item>
+            <Item RNoPrj="01.02.001">
+              <Qty>
+                <Qu>Stk</Qu>
+                <Qtyval>3</Qtyval>
+              </Qty>
+              <CodeText>Verteilerkasten 36TE montieren</CodeText>
+            </Item>
+          </Itemlist>
+        </BoQBody>
+      </BoQCtgy>
+    </BoQBody>
+  </BoQ>
+</GAEB>

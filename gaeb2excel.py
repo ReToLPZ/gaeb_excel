@@ -241,7 +241,7 @@ class GaebXmlParser:
         if not any(p.typ == "Position" for p in doc.positionen):
             # letzter Versuch: jede Dal-Position im ganzen Dokument einsammeln
             for dal in list(self.root.iter()):
-                if _ist(_local(dal.tag), "Dal"):
+                if _ist(_local(dal.tag), "Dal") or _ist(_local(dal.tag), "Item"):
                     self._parse_dal(dal, doc, ebene=2)
 
         doc.projekt = doc.projekt or self.path.stem
@@ -289,6 +289,8 @@ class GaebXmlParser:
                             break
                 if dal is not None:
                     self._parse_dal(dal, doc, ebene)
+            elif _ist(tag, "Item"):
+                self._parse_dal(line, doc, ebene)
             elif _ist(tag, "Slct") or _ist(tag, "Itemlist"):
                 self._parse_itemlist(line, doc, ebene)
 
@@ -321,17 +323,24 @@ class GaebXmlParser:
 
         qty = self._finde(dal, "Qty")
         menge_bereich = qty if qty is not None else dal
-        pos.einheit = _text(self._finde(menge_bereich, "Qun"))
-        pos.menge = _zahl(_text(self._finde(menge_bereich, "Qtyval")))
+        pos.einheit = _text(self._finde(menge_bereich, "Qun", "Qu"))
+        mengen_wert = _zahl(_text(self._finde(menge_bereich, "Qtyval")))
+        if mengen_wert is None and qty is not None:
+            mengen_wert = _zahl(qty.get("Qtyval") or qty.get("Qty"))
+        if mengen_wert is None and qty is not None:
+            m = re.search(r"(-?[\d]+(?:[.,][\d]+)?)", _text(qty))
+            if m:
+                mengen_wert = _zahl(m.group(1))
+        pos.menge = mengen_wert
 
         pos.ep = _zahl(_text(self._finde(dal, "EP")))
         pos.gp = _zahl(_text(self._finde(dal, "GP")))
 
-        kurzt = self._finde(dal, "TmDsc", "Kurztext")
+        kurzt = self._finde(dal, "TmDsc", "Kurztext", "CodeText")
         if kurzt is not None:
             pos.kurztext = _text(kurzt)
 
-        langt = self._finde(dal, "LngTxt")
+        langt = self._finde(dal, "LngTxt", "Description")
         if langt is not None:
             teile = [
                 _text(el)
@@ -351,8 +360,8 @@ class GaebXmlParser:
 _GAEB2000_PHASE = {
     "D81": "Ausschreibung (Rohdaten)",
     "D82": "Angebot (Rohdaten)",
-    "D83": "Auftrag",
-    "D84": "Auftragsbestätigung",
+    "D83": "Aufßmaß",
+    "D84": "Abrechnung",
     "D86": "Ausschreibung (Kostenberechnung)",
     "DA51": "Angebotsanfrage",
     "DA81": "Leistungsbilanz",
@@ -382,7 +391,14 @@ class Gaeb2000Parser:
             text = daten.decode("utf-16", errors="replace")
         else:
             text = daten.decode("latin-1", errors="replace")
-        self.lines = text.splitlines()
+        zeilen = text.splitlines()
+        # fortlaufende Satzesnummern am Zeilenende (letzte 6 Stellen) entfernen
+        mit_nummer = sum(
+            1 for z in zeilen if re.search(r"\S\s+\d{6}\s*$", z)
+        )
+        if zeilen and mit_nummer > len(zeilen) * 0.7:
+            zeilen = [re.sub(r"\s+\d{6}\s*$", "", z) for z in zeilen]
+        self.lines = zeilen
 
     @staticmethod
     def _split_line(line: str) -> tuple[str, str, str]:
@@ -456,6 +472,34 @@ class Gaeb2000Parser:
                         current.ep = _zahl(wert)
                     elif feld == "30":
                         current.gp = _zahl(wert)
+
+            elif satz == "21" and wert:
+                # Aufmass-Phasen (D83): Satzart 21 = Position (Nummer + Kurztext)
+                if current is not None:
+                    if langtext_teile:
+                        current.langtext = "\n".join(langtext_teile)
+                    doc.positionen.append(current)
+                langtext_teile = []
+                m = re.match(r"^(\d+(?:\.\d+)*)\s*(.*)$", wert)
+                if m and not re.match(r"^\d+\s*$", wert):
+                    pos_nr = (feld + m.group(1)) if feld.endswith(".") else m.group(1)
+                    current = Position(pos_nr=pos_nr, kurztext=m.group(2).strip())
+                else:
+                    current = Position(kurztext=wert)
+
+            elif satz == "26" and current is not None:
+                # Aufmasszeilen: Ergebnis "= X" summieren
+                ergebnisse = re.findall(r"=\s*(-?[\d]+(?:[.,][\d]+)?)", wert)
+                if ergebnisse:
+                    menge = _zahl(ergebnisse[-1])
+                    if menge is not None:
+                        current.menge = (current.menge or 0.0) + menge
+                    if not current.einheit:
+                        m = re.search(
+                            r"=\s*-?[\d]+(?:[.,][\d]+)?\s*([A-Za-z\u00a7\u00b0%]+[0-9]*)", wert
+                        )
+                        if m:
+                            current.einheit = m.group(1)
 
             elif satz == "22" and current is not None and wert:
                 langtext_teile.append(wert)
@@ -572,6 +616,108 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
 
 
 # --------------------------------------------------------------------------
+# GAEB-Klartext (#begin[...]/[end], GAEB 90/2000-Klartext)
+# --------------------------------------------------------------------------
+
+class GaebBracketParser:
+    """Parser fuer GAEB-Klartextdateien mit #begin[...]/[end]-Markierungen."""
+
+    _POSITIONS_TAGS = {"position", "itm", "item", "dal", "aufmasspos", "positionszeile"}
+
+    def __init__(self, path: Path):
+        self.path = path
+        daten = path.read_bytes()
+        enc = "utf-16" if b"\x00" in daten[:200] else "latin-1"
+        self.lines = daten.decode(enc, errors="replace").splitlines()
+
+    @staticmethod
+    def _tokens(zeile: str):
+        for m in re.finditer(
+            r"#begin\[([^\]]+)\]|\[end\]|\[([^\]]+)\]([^\[]*)", zeile
+        ):
+            if m.group(1):
+                yield ("begin", m.group(1), "")
+            elif m.group(0) == "[end]":
+                yield ("end", "", "")
+            else:
+                yield ("wert", m.group(2), m.group(3).strip())
+
+    def _parse_tree(self) -> dict:
+        wurzel = {"name": "GAEB", "text": "", "kinder": []}
+        stapel = [wurzel]
+        for zeile in self.lines:
+            wert_token = False
+            for art, name, wert in self._tokens(zeile):
+                if art == "end" and wert_token:
+                    # [end] gehoert zum Wert-Token derselben Zeile
+                    wert_token = False
+                    continue
+                wert_token = art == "wert"
+                if art == "begin":
+                    el = {"name": name, "text": "", "kinder": []}
+                    stapel[-1]["kinder"].append(el)
+                    stapel.append(el)
+                elif art == "wert":
+                    stapel[-1]["kinder"].append(
+                        {"name": name, "text": wert, "kinder": []}
+                    )
+                elif len(stapel) > 1:
+                    stapel.pop()
+        return wurzel
+
+    @staticmethod
+    def _alle(el: dict):
+        yield el
+        for k in el["kinder"]:
+            yield from GaebBracketParser._alle(k)
+
+    def parse(self) -> GaebDokument:
+        doc = GaebDokument(quelle=self.path.name)
+        doc.version = "GAEB Klartext"
+        root = self._parse_tree()
+
+        for el in self._alle(root):
+            n = el["name"].lower()
+            if n in {"projekt", "prj", "name", "prjname"} and el["text"] and not doc.projekt:
+                doc.projekt = el["text"]
+            elif n in {"baustelle", "site"} and el["text"] and not doc.baustelle:
+                doc.baustelle = el["text"]
+            elif n == "versjahr" and el["text"]:
+                doc.version = f"GAEB Klartext (VersJahr {el['text']})"
+
+        for el in self._alle(root):
+            if el["name"].lower() not in self._POSITIONS_TAGS:
+                continue
+            kinder = el["kinder"]
+
+            def wert(*schluessel: str) -> str:
+                for s in schluessel:
+                    for k in kinder:
+                        if s in k["name"].lower() and k["text"]:
+                            return k["text"]
+                return ""
+
+            pos = Position()
+            pos.pos_nr = wert("posnr", "nummer", "lbl", "pos")
+            pos.kurztext = wert("kurztext", "tmdsc", "text", "descr")
+            pos.langtext = wert("langtext", "lngtxt")
+            pos.einheit = wert("einheit", "qu", "unit", "me ")
+            pos.menge = _zahl(wert("menge", "qty", "erg", "anzahl"))
+            pos.ep = _zahl(wert("einzelpreis", "preis", "ep"))
+            pos.gp = _zahl(wert("gesamtpreis", "gp"))
+            if not pos.pos_nr:
+                m = re.match(r"^(\d+(?:\.\d+)*)\s*(.*)$", pos.kurztext)
+                if m:
+                    pos.pos_nr, pos.kurztext = m.group(1), m.group(2)
+            if pos.kurztext or pos.pos_nr:
+                doc.positionen.append(pos)
+
+        if not doc.projekt:
+            doc.projekt = self.path.stem
+        return doc
+
+
+# --------------------------------------------------------------------------
 # CLI
 # --------------------------------------------------------------------------
 
@@ -590,6 +736,8 @@ def _ist_gaeb_datei(path: Path) -> bool:
         return True
     if _sieht_aus_wie_xml(kopf):
         return True
+    if kopf.lstrip().startswith("#begin["):
+        return True
     return GAEB_ENDUNGEN.match(suffix) is not None and suffix != ".xml"
 
 
@@ -603,6 +751,8 @@ def parse_gaeb_datei(path: Path) -> GaebDokument:
     kopf = daten[:512].decode("latin-1", errors="replace")
     if _sieht_aus_wie_xml(kopf):
         return GaebXmlParser(path).parse()
+    if kopf.lstrip().startswith("#begin["):
+        return GaebBracketParser(path).parse()
     return Gaeb2000Parser(path).parse()
 
 
@@ -723,6 +873,15 @@ def _diagnose(path: Path) -> None:
                 print(f"  {name}: {n}x")
         haeufig = ", ".join(f"{k} ({v})" for k, v in zaehler.most_common(15))
         print(f"  Haeufigste Elemente: {haeufig}")
+    elif kopf.lstrip().startswith("#begin["):
+        print("Format: GAEB-Klartext (#begin[...]/[end])")
+        from collections import Counter
+        text = daten.decode("utf-16" if b"\x00" in daten[:200] else "latin-1", errors="replace")
+        tags = Counter(re.findall(r"#?\[([^\]\[]+)\]", text))
+        top = ", ".join(f"{k} ({v})" for k, v in tags.most_common(30))
+        print(f"  Elemente: {top}")
+        for zeile in text.splitlines()[:8]:
+            print(f"  | {zeile[:80]}")
     else:
         print("Format: GAEB 2000 (ASCII)")
         if b"\x00" in daten[:200]:
