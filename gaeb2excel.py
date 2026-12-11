@@ -29,12 +29,14 @@ except ImportError:
     sys.exit("Bitte zuerst installieren:  pip install openpyxl")
 
 
-GAEB_EXTENSIONS = {
-    ".x31", ".x32", ".x33", ".x34", ".x51", ".x52", ".x81", ".x82", ".x83",
-    ".x84", ".x86", ".x91", ".x92", ".x93", ".x94", ".x96",
-    ".d81", ".d82", ".d83", ".d84", ".d86", ".da51", ".da81", ".da82",
-    ".da83", ".da84", ".da86", ".xml", ".txt",
-}
+GAEB_ENDUNGEN = re.compile(r"^\.[daxp][0-9]{2}$")
+
+
+def _sieht_aus_wie_xml(kopf: str) -> bool:
+    kopf = kopf.replace("\x00", "")
+    if "<?xml" in kopf.lower():
+        return True
+    return "<" in kopf and "gaeb" in kopf.lower()
 
 
 # --------------------------------------------------------------------------
@@ -236,6 +238,12 @@ class GaebXmlParser:
                 if _ist(_local(el.tag), "BoQBody"):
                     self._parse_body(el, doc, ebene=1)
 
+        if not any(p.typ == "Position" for p in doc.positionen):
+            # letzter Versuch: jede Dal-Position im ganzen Dokument einsammeln
+            for dal in list(self.root.iter()):
+                if _ist(_local(dal.tag), "Dal"):
+                    self._parse_dal(dal, doc, ebene=2)
+
         doc.projekt = doc.projekt or self.path.stem
         return doc
 
@@ -300,23 +308,30 @@ class GaebXmlParser:
         for child in divisn.findall("Dal"):
             self._parse_dal(child, doc, ebene + 1)
 
+    def _finde(self, el: ET.Element, *names: str) -> ET.Element | None:
+        wanted = {n.lower() for n in names}
+        for sub in el.iter():
+            if sub is not el and _local(sub.tag) in wanted:
+                return sub
+        return None
+
     def _parse_dal(self, dal: ET.Element, doc: GaebDokument, ebene: int) -> None:
         pos = Position(ebene=ebene)
-        pos.pos_nr = dal.get("RNoPrj", "") or _text(dal.find("Lbl"))
+        pos.pos_nr = dal.get("RNoPrj", "") or _text(self._finde(dal, "Lbl"))
 
-        qty = dal.find("Qty")
-        if qty is not None:
-            pos.einheit = _text(qty.find("Qun"))
-            pos.menge = _zahl(_text(qty.find("Qtyval")))
+        qty = self._finde(dal, "Qty")
+        menge_bereich = qty if qty is not None else dal
+        pos.einheit = _text(self._finde(menge_bereich, "Qun"))
+        pos.menge = _zahl(_text(self._finde(menge_bereich, "Qtyval")))
 
-        pos.ep = _zahl(_text(dal.find("EP")))
-        pos.gp = _zahl(_text(dal.find("GP")))
+        pos.ep = _zahl(_text(self._finde(dal, "EP")))
+        pos.gp = _zahl(_text(self._finde(dal, "GP")))
 
-        kurzt = dal.find("TmDsc")
+        kurzt = self._finde(dal, "TmDsc", "Kurztext")
         if kurzt is not None:
             pos.kurztext = _text(kurzt)
 
-        langt = dal.find("LngTxt")
+        langt = self._finde(dal, "LngTxt")
         if langt is not None:
             teile = [
                 _text(el)
@@ -325,7 +340,7 @@ class GaebXmlParser:
             ]
             pos.langtext = "\n".join(t for t in teile if t)
 
-        pos.bemerkung = _text(dal.find("Bem"))
+        pos.bemerkung = _text(self._finde(dal, "Bem"))
         doc.positionen.append(pos)
 
 
@@ -362,7 +377,12 @@ class Gaeb2000Parser:
 
     def __init__(self, path: Path):
         self.path = path
-        self.lines = path.read_text(encoding="latin-1", errors="replace").splitlines()
+        daten = path.read_bytes()
+        if b"\x00" in daten[:200]:
+            text = daten.decode("utf-16", errors="replace")
+        else:
+            text = daten.decode("latin-1", errors="replace")
+        self.lines = text.splitlines()
 
     @staticmethod
     def _split_line(line: str) -> tuple[str, str, str]:
@@ -370,6 +390,9 @@ class Gaeb2000Parser:
         satz = line[:2].strip()
         rest = line[2:].lstrip()
         m = re.match(r"^(\d{2}\.\d{2}\.)\s*(.*)$", rest)
+        if m:
+            return satz, m.group(1), m.group(2)
+        m = re.match(r"^(\d{2}\.\d{2})\s+(.*)$", rest)
         if m:
             return satz, m.group(1), m.group(2)
         m = re.match(r"^(\d{4})\s*(.*)$", rest)
@@ -384,7 +407,7 @@ class Gaeb2000Parser:
         doc = GaebDokument(quelle=self.path.name)
         ext = self.path.suffix.lstrip(".").upper()
         doc.version = "GAEB 2000"
-        doc.phasen = _GAEB2000_PHASE.get(ext, ext or "unbekannt")
+        doc.phasen = _GAEB2000_PHASE.get(ext) or (f"Phase {ext} (GAEB 2000)" if ext else "GAEB 2000")
 
         current: Position | None = None
         langtext_teile: list[str] = []
@@ -555,32 +578,62 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
 def _ist_gaeb_datei(path: Path) -> bool:
     if not path.is_file():
         return False
-    if path.suffix.lower() not in GAEB_EXTENSIONS:
+    suffix = path.suffix.lower()
+    endung_ok = GAEB_ENDUNGEN.match(suffix) is not None or suffix in {".xml", ".txt", ".dat", ".zip"}
+    if not endung_ok:
         return False
-    if path.suffix.lower() in {".xml", ".txt", ".x31", ".x32", ".x33", ".x34",
-                               ".x51", ".x52", ".x81", ".x82", ".x83", ".x84",
-                               ".x86", ".x91", ".x92", ".x93", ".x94", ".x96"}:
-        try:
-            kopf = path.read_bytes()[:512].decode("latin-1", errors="replace")
-        except OSError:
-            return False
-        if "<" in kopf and ("gaeb" in kopf.lower() or "<?xml" in kopf.lower()):
-            return True
-        if path.suffix.lower() == ".xml":
-            return False
-    return True
+    try:
+        kopf = path.read_bytes()[:512].decode("latin-1", errors="replace")
+    except OSError:
+        return False
+    if kopf.startswith("PK"):
+        return True
+    if _sieht_aus_wie_xml(kopf):
+        return True
+    return GAEB_ENDUNGEN.match(suffix) is not None and suffix != ".xml"
 
 
 def parse_gaeb_datei(path: Path) -> GaebDokument:
     try:
-        kopf = path.read_bytes()[:512].decode("latin-1", errors="replace")
+        daten = path.read_bytes()
     except OSError as exc:
         raise ValueError(f"Datei nicht lesbar: {exc}") from exc
-    if "<" in kopf and "gaeb" in kopf.lower():
-        return GaebXmlParser(path).parse()
-    if "<" in kopf and "<?xml" in kopf.lower():
+    if daten[:2] == b"PK":
+        return _parse_zip(daten, path)
+    kopf = daten[:512].decode("latin-1", errors="replace")
+    if _sieht_aus_wie_xml(kopf):
         return GaebXmlParser(path).parse()
     return Gaeb2000Parser(path).parse()
+
+
+def _parse_zip(daten: bytes, quelle: Path) -> GaebDokument:
+    import io
+    import tempfile
+    import zipfile
+    with zipfile.ZipFile(io.BytesIO(daten)) as z:
+        namen = [n for n in z.namelist() if not n.endswith("/")]
+        if not namen:
+            raise ValueError("ZIP-Datei ist leer")
+        inner = None
+        for n in namen:
+            kopf = z.read(n)[:512].decode("latin-1", errors="replace")
+            if _sieht_aus_wie_xml(kopf):
+                inner = n
+                break
+        if inner is None:
+            for n in namen:
+                kopf = z.read(n)[:512].decode("latin-1", errors="replace")
+                if re.match(r"^\s*\d{2}\s", kopf):
+                    inner = n
+                    break
+        if inner is None:
+            inner = namen[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_datei = Path(tmp) / Path(inner).name
+            tmp_datei.write_bytes(z.read(inner))
+            doc = parse_gaeb_datei(tmp_datei)
+            doc.quelle = f"{quelle.name} -> {inner}"
+            return doc
 
 
 def _batch(quelle: Path, ausgabe_dir: Path) -> int:
@@ -616,9 +669,9 @@ def _datei_dialog() -> str | None:
         pfad = filedialog.askopenfilename(
             title="GAEB-Datei auswählen",
             filetypes=[
+                ("Alle Dateien", "*.*"),
                 ("GAEB/XML-Dateien", "*.xml"),
                 ("GAEB-2000-Dateien", "*.txt"),
-                ("Alle Dateien", "*.*"),
             ],
         )
         root.destroy()
@@ -634,6 +687,54 @@ def _warten_bei_doppelklick() -> None:
             input("\nEnter zum Beenden drücken...")
     except (EOFError, OSError):
         pass
+
+
+def _diagnose(path: Path) -> None:
+    daten = path.read_bytes()
+    print(f"Datei: {path.name} ({len(daten)} Bytes)")
+    if daten[:2] == b"PK":
+        print("Format: ZIP-Container (komprimierte GAEB-Datei)")
+        import io
+        import zipfile
+        with zipfile.ZipFile(io.BytesIO(daten)) as z:
+            for n in z.namelist():
+                print(f"  - Inhalt: {n} ({z.getinfo(n).file_size} Bytes)")
+        return
+    kopf = daten[:512].decode("latin-1", errors="replace")
+    if _sieht_aus_wie_xml(kopf):
+        print("Format: GAEB XML")
+        if b"\x00" in daten[:200]:
+            print("  Codierung: UTF-16")
+        try:
+            root = ET.fromstring(daten)
+        except ET.ParseError as exc:
+            print(f"  XML-Fehler: {exc}")
+            return
+        from collections import Counter
+        zaehler = Counter(_local(el.tag) for el in root.iter())
+        print(f"  Wurzelelement: {_local(root.tag)}")
+        for name in ("BoQ", "BoQBody", "BoQCtgy", "Divisn", "Itemlist",
+                     "Itemlistline", "Dal", "Qty", "Qtyval", "EP", "TmDsc",
+                     "Lbl", "Offer", "Prjgrp", "PrjInfo"):
+            n = zaehler.get(name.lower())
+            if n:
+                print(f"  {name}: {n}x")
+        haeufig = ", ".join(f"{k} ({v})" for k, v in zaehler.most_common(15))
+        print(f"  Haeufigste Elemente: {haeufig}")
+    else:
+        print("Format: GAEB 2000 (ASCII)")
+        if b"\x00" in daten[:200]:
+            print("  Codierung: UTF-16")
+        from collections import Counter
+        satzarten = Counter(
+            zeile[:2]
+            for zeile in daten.decode("latin-1", errors="replace").splitlines()
+            if zeile[:2].strip().isdigit()
+        )
+        print(f"  Satzarten: {dict(sorted(satzarten.items()))}")
+        zeilen = daten.decode("latin-1", errors="replace").splitlines()
+        for zeile in zeilen[:5]:
+            print(f"  | {zeile[:80]}")
 
 
 def main(argv: Iterable[str] | None = None) -> int:
@@ -656,6 +757,8 @@ def main(argv: Iterable[str] | None = None) -> int:
                         help="GAEB-Datei oder Ordner mit GAEB-Dateien")
     parser.add_argument("-o", "--output", type=Path, default=None,
                         help="Ziel-XLSX (bei Ordner-Eingabe: Zielordner, Standard 'xlsx')")
+    parser.add_argument("--pruefen", action="store_true",
+                        help="Datei analysieren (Format, Struktur), ohne Excel zu schreiben")
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     eingabe = args.eingabe
@@ -669,7 +772,14 @@ def main(argv: Iterable[str] | None = None) -> int:
 
     if not _ist_gaeb_datei(eingabe):
         print(f"'{eingabe}' sieht nicht nach einer GAEB-Datei aus.", file=sys.stderr)
+        _diagnose(eingabe)
+        if interaktiv:
+            _warten_bei_doppelklick()
         return 1
+
+    if args.pruefen:
+        _diagnose(eingabe)
+        return 0
 
     ziel = args.output
     if ziel is None or ziel.suffix != ".xlsx":
@@ -678,11 +788,17 @@ def main(argv: Iterable[str] | None = None) -> int:
     try:
         doc = parse_gaeb_datei(eingabe)
         schreibe_excel(doc, ziel)
-    except (ET.ParseError, ValueError) as exc:
+    except Exception as exc:
         print(f"Konnte '{eingabe}' nicht verarbeiten: {exc}", file=sys.stderr)
+        print("Hinweis: Mit 'gaeb2excel --pruefen DATEI' kannst du die Datei analysieren.", file=sys.stderr)
+        if interaktiv:
+            _warten_bei_doppelklick()
         return 1
 
     n = len([p for p in doc.positionen if p.typ == "Position"])
+    if n == 0:
+        print("WARNUNG: Keine Positionen gefunden - die Excel-Datei bleibt leer.", file=sys.stderr)
+        print("Hinweis: Mit 'gaeb2excel --pruefen DATEI' kannst du die Datei analysieren.", file=sys.stderr)
     print(f"Fertig: {ziel} ({n} Positionen, {len(doc.positionen)} Zeilen)")
     if interaktiv:
         _warten_bei_doppelklick()

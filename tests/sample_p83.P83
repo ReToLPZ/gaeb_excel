@@ -1,0 +1,20 @@
+01 0100GAEB 2000 Testdatei
+01 0200V200011
+03 0100Neubau Doppelhaus Musterstrasse
+03 0200Musterstrasse 3, 12345 Beispieldorf
+03 0400LV Rohbau
+20 01.01.010Baugrube ausheben inkl. Abfahren
+20 10 250,00
+20 11 m3
+20 20    18,50
+22 Erde einseitig lagern
+22 und spaeter abfahren
+20 01.01.020Frostschutzschotter liefern und einbauen
+20 10 85,50
+20 11 to
+20 20    42,00
+20 01.01.030Bodenverduechten
+20 10 120,00
+20 11 m2
+20 20     5,25
+999 999999

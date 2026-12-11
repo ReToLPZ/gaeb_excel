@@ -8,10 +8,27 @@ datei oder im Batch über einen ganzen Ordner.
 | Eingabe | Typ | Güte |
 |---|---|---|
 | GAEB XML (X31, X32, X33, X34, X51, X52, X81–X96, auch als `.xml`) | Strukturparser | vollständig (Positionen, Gruppen, Mengen, Preise, Texte) |
-| GAEB 2000 (`.D81`, `.D82`, `.D83`, `.D86`, `.DA51`, …) | ASCII-Datenaustausch | Best-effort (Hauptpositionen, Mengen, Einheiten, Preise, Langtexte) |
+| GAEB 2000 (`.D81`, `.D82`, `.D83`, `.D86`, `.DA51`, `.P81`–`.P86`, …) | ASCII-Datenaustausch | Best-effort (Hauptpositionen, Mengen, Einheiten, Preise, Langtexte) |
 
 Die Format-Erkennung erfolgt automatisch am Dateiinhalt – die Endung spielt
-kaum eine Rolle.
+kaum eine Rolle. Alle Phasen-Kennungen (D/A/P/X + Zahl) werden akzeptiert.
+
+Zusätzlich werden erkannt und automatisch entpackt/entschlüsselt:
+
+- **UTF-16-kodierte Dateien** (häufig bei Exporten aus Windows-AVA-Software)
+- **ZIP-Container** (GAEB-Datei im ZIP-Archiv)
+
+## Diagnose bei Problemen
+
+Wenn eine Datei leer bleibt oder Fehler wirft, gibt es einen Analysemodus:
+
+```bash
+gaeb2excel.exe --pruefen problematische_datei.D83
+```
+
+Er zeigt Format, Codierung, Satzkennzeichen bzw. XML-Elementverteilung und die
+ersten Zeilen der Datei an – ohne Excel zu schreiben. Bei 0 Positionen oder
+Fehlern erscheint dieser Hinweis auch automatisch im Fenster.
 
 ## Installation
 
