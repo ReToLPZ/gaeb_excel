@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<GAEB version="3.1" Vers="3.1">
+  <Award>
+    <PrjInfo>
+      <Ds>Ausbau Lorenzweg</Ds>
+      <Ownr>Stadtwerke Beispielfurt</Ownr>
+      <Cntr>Musterbau GmbH</Cntr>
+      <SiteAddr>
+        <City>Beispielfurt</City>
+        <ZipCode>12345</ZipCode>
+        <Street>Lorenzweg</Street>
+        <HouseNo>1</HouseNo>
+        <Country>D</Country>
+      </SiteAddr>
+      <PrjAddr>
+        <City>Beispielfurt</City>
+        <ZipCode>12345</ZipCode>
+        <Street>Lorenzweg</Street>
+        <HouseNo>1</HouseNo>
+      </PrjAddr>
+    </PrjInfo>
+    <BoQ>
+      <BoQInfo>
+        <Ctgry>LV Rohbau</Ctgry>
+      </BoQInfo>
+      <BoQBody>
+        <BoQCtgy RNoPrj="01">
+          <LabPrj>Baugrund und Erdarbeiten</LabPrj>
+          <BoQBody>
+            <Itemlist>
+              <Itemlistline ID="A1">
+                <Dal RNoPrj="01.01.">
+                  <Lbl>01.01.</Lbl>
+                  <TmDsc>Baugrube ausheben inkl. Abfahren des Aushubs</TmDsc>
+                  <Qty>
+                    <Qun>m3</Qun>
+                    <Qtyval>250,00</Qtyval>
+                  </Qty>
+                  <EP>18,50</EP>
+                  <LngTxt><Text>inkl. Grabenverbau</Text><Text>inkl. Wasserhaltung</Text></LngTxt>
+                </Dal>
+              </Itemlistline>
+              <Itemlistline ID="A2">
+                <Dal RNoPrj="01.02.">
+                  <Lbl>01.02.</Lbl>
+                  <TmDsc>Bodenaustausch mit Frostschutzschotter liefern und einbauen</TmDsc>
+                  <Qty>
+                    <Qun>to</Qun>
+                    <Qtyval>85,50</Qtyval>
+                  </Qty>
+                  <EP>42,00</EP>
+                </Dal>
+              </Itemlistline>
+            </Itemlist>
+          </BoQBody>
+        </BoQCtgy>
+        <BoQCtgy RNoPrj="02">
+          <LabPrj>Beton- und Stahlbetonarbeiten</LabPrj>
+          <BoQBody>
+            <Itemlist>
+              <Divisn RNoPrj="02.1">
+                <Lab>Fundamente</Lab>
+                <Itemlist>
+                  <Itemlistline ID="B1">
+                    <Dal RNoPrj="02.01.001">
+                      <Lbl>02.01.001</Lbl>
+                      <TmDsc>Fundamentbeton C20/25 einbringen</TmDsc>
+                      <Qty>
+                        <Qun>m3</Qun>
+                        <Qtyval>48,00</Qtyval>
+                      </Qty>
+                      <EP>135,00</EP>
+                    </Dal>
+                  </Itemlistline>
+                  <Itemlistline ID="B2">
+                    <Dal RNoPrj="02.01.002">
+                      <Lbl>02.01.002</Lbl>
+                      <TmDsc>Betonstahl B500B einbauen</TmDsc>
+                      <Qty>
+                        <Qun>to</Qun>
+                        <Qtyval>4,80</Qtyval>
+                      </Qty>
+                      <EP>1450,00</EP>
+                    </Dal>
+                  </Itemlistline>
+                </Itemlist>
+              </Divisn>
+              <Itemlistline ID="B3">
+                <Dal RNoPrj="02.02.">
+                  <Lbl>02.02.</Lbl>
+                  <TmDsc>Schalung für Fundamente stellen</TmDsc>
+                  <Qty>
+                    <Qun>m2</Qun>
+                    <Qtyval>120,00</Qtyval>
+                  </Qty>
+                  <EP>28,75</EP>
+                </Dal>
+              </Itemlistline>
+            </Itemlist>
+          </BoQBody>
+        </BoQCtgy>
+      </BoQBody>
+    </BoQ>
+  </Award>
+</GAEB>
