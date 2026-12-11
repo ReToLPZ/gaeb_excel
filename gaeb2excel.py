@@ -787,7 +787,6 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
 
     zeilen_info: list[tuple[str, str, int]] = []
     pos_zeilen: dict[int, int] = {}
-    gp_zellen: dict[int, bool] = {}
     for pos in doc.positionen:
         ws.append([
             pos.pos_nr,
@@ -814,9 +813,8 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
             ws.cell(row=row_idx, column=5).number_format = "#,##0.00"
             ws.cell(row=row_idx, column=6).number_format = "#,##0.0000"
             ws.cell(row=row_idx, column=7).number_format = "#,##0.00"
-            if pos.gp is None and pos.menge is not None and pos.ep is not None:
+            if pos.gp is None:
                 ws.cell(row=row_idx, column=7).value = f"=E{row_idx}*F{row_idx}"
-        gp_zellen[row_idx] = ws.cell(row=row_idx, column=7).value not in (None, "")
 
     for typ_g, nr_g, zeile_g in reversed(zeilen_info):
         if typ_g not in {"Gruppe", "Unterguppe", "Gewerk"} or not nr_g:
@@ -826,13 +824,11 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
             z for typ, nr, z in zeilen_info
             if typ in {"Position", "Gruppe", "Unterguppe", "Gewerk"} and nr
             and nr.startswith(nr_g + ".") and len(nr.split(".")) == tiefe + 1
-            and gp_zellen.get(z)
         ]
         if mitglieder:
             ws.cell(row=zeile_g, column=7).value = (
                 "=SUM(" + ",".join(f"G{z}" for z in mitglieder) + ")"
             )
-            gp_zellen[zeile_g] = True
 
     breiten = [12, 17, 55, 8, 12, 16, 16, 50]
     for idx, width in enumerate(breiten, start=1):
