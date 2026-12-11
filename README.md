@@ -80,9 +80,10 @@ Pro Quelldatei entsteht eine Arbeitsmappe mit drei Blättern:
 
 1. **Projektinfo** – Projekt, Umfang, Baustelle, Adresse, Auftraggeber, GAEB-Version/-Phase
 2. **Positionen** – Pos.-Nr., Positionstyp (Positionen N/E/M/P, Gruppen NG/GG/AG/LO,
-   Hinweistexte H), Kurztext, Einheit,
-   Menge, Einzelpreis, Gesamtpreis, Langtext (mit Filter und Fixierung der Kopfzeile)
-3. **Summen** – alle Positionen mit Gesamtpreis und Gesamtsumme
+   Hinweistexte H), Kurztext, Langtext, Einheit, Menge, Einzelpreis, Gesamtpreis
+   (mit Filter und Fixierung der Kopfzeile); Bedarfspositionen ohne Gesamtbetrag (E)
+   und Textpositionen erhalten keinen Gesamtpreis
+3. **Summen** – alle Gruppen mit ihren Summen und die Gesamtsumme
 
 Die Preise sind als Excel-Formeln hinterlegt: Gesamtpreis = Menge × Einzelpreis,
 Gruppen-Summen als SUM-Formeln ueber ihre Positionen, Gesamtsumme als SUM-Formel.

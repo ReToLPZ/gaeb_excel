@@ -123,6 +123,23 @@ if (BASIS / "50_18_142_50_18_142_Elektroinstallation.X83").exists():
     pruefe("D83/P83/X83: gleiche Gliederung (Gruppen + Texte)",
            gliederung["D83"] == gliederung["P83"] == gliederung["X83"])
 
+    import re
+    import tempfile
+    from openpyxl import load_workbook
+    from gaeb2excel import schreibe_excel
+    tmp = Path(tempfile.gettempdir()) / "gaeb2excel_pruefe.xlsx"
+    schreibe_excel(parse_gaeb_datei(
+        BASIS / "50_18_142_50_18_142_Elektroinstallation.X83"), tmp)
+    ws = load_workbook(tmp)["Positionen"]
+    formeln = sum(1 for r in range(2, ws.max_row + 1)
+                  if ws.cell(row=r, column=8).value == f"=F{r}*G{r}")
+    grpen = sum(1 for r in range(2, ws.max_row + 1)
+                if isinstance(ws.cell(row=r, column=8).value, str)
+                and ws.cell(row=r, column=8).value.startswith("=SUM("))
+    pruefe("Excel: 352 GP-Formeln, 16 Gruppen-SUMs",
+           formeln == 352 and grpen == 16)
+    tmp.unlink(missing_ok=True)
+
 print()
 if FEHLER:
     print(f"{len(FEHLER)} FEHLER:")

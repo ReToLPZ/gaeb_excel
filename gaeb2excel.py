@@ -172,6 +172,13 @@ def _positionsart(code: str) -> str:
 
 _GRUPPENART = {"N": "NG", "G": "GG", "A": "AG", "L": "LO", "V": "VR"}
 
+_KEIN_PREIS = {"E", "H", "AB", "BA", "UB", "VR"}
+
+
+def _hat_preis(pos_typ: str) -> bool:
+    code = (pos_typ or "").split(" - ")[0].strip().upper()
+    return code not in _KEIN_PREIS
+
 
 def _gruppenart(code: str) -> str:
     zeichen = (code or "").strip().upper()[:1]
@@ -775,8 +782,8 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
     # Blatt 2: Positionen ------------------------------------------------------
     ws = wb.create_sheet("Positionen")
     kopf = [
-        "Pos.-Nr.", "Positionstyp", "Kurztext", "Einheit",
-        "Menge", "Einzelpreis (EUR)", "Gesamtpreis (EUR)", "Langtext",
+        "Pos.-Nr.", "Positionstyp", "Kurztext", "Langtext", "Einheit",
+        "Menge", "Einzelpreis (EUR)", "Gesamtpreis (EUR)",
     ]
     ws.append(kopf)
     for cell in ws[1]:
@@ -795,11 +802,11 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
                 else "NG - Normalgruppe" if pos.typ in {"Gewerk", "Gruppe", "Unterguppe"}
                 else ""),
             pos.kurztext,
+            pos.langtext,
             pos.einheit,
             _fmt_zahl(pos.menge),
             _fmt_zahl(pos.ep),
             _fmt_zahl(pos.gp_berechnet),
-            pos.langtext,
         ])
         row_idx = ws.max_row
         zeilen_info.append((pos.typ, pos.pos_nr, row_idx))
@@ -808,13 +815,13 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
             for cell in ws[row_idx]:
                 cell.fill = GROUP_FILL
                 cell.font = SUM_FONT
-            ws.cell(row=row_idx, column=7).number_format = "#,##0.00"
+            ws.cell(row=row_idx, column=8).number_format = "#,##0.00"
         elif pos.typ == "Position":
-            ws.cell(row=row_idx, column=5).number_format = "#,##0.00"
-            ws.cell(row=row_idx, column=6).number_format = "#,##0.0000"
-            ws.cell(row=row_idx, column=7).number_format = "#,##0.00"
-            if pos.gp is None:
-                ws.cell(row=row_idx, column=7).value = f"=E{row_idx}*F{row_idx}"
+            ws.cell(row=row_idx, column=6).number_format = "#,##0.00"
+            ws.cell(row=row_idx, column=7).number_format = "#,##0.0000"
+            ws.cell(row=row_idx, column=8).number_format = "#,##0.00"
+            if pos.gp is None and _hat_preis(pos.pos_typ):
+                ws.cell(row=row_idx, column=8).value = f"=F{row_idx}*G{row_idx}"
 
     for typ_g, nr_g, zeile_g in reversed(zeilen_info):
         if typ_g not in {"Gruppe", "Unterguppe", "Gewerk"} or not nr_g:
@@ -826,11 +833,11 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
             and nr.startswith(nr_g + ".") and len(nr.split(".")) == tiefe + 1
         ]
         if mitglieder:
-            ws.cell(row=zeile_g, column=7).value = (
-                "=SUM(" + ",".join(f"G{z}" for z in mitglieder) + ")"
+            ws.cell(row=zeile_g, column=8).value = (
+                "=SUM(" + ",".join(f"H{z}" for z in mitglieder) + ")"
             )
 
-    breiten = [12, 17, 55, 8, 12, 16, 16, 50]
+    breiten = [12, 17, 55, 50, 8, 12, 16, 16]
     for idx, width in enumerate(breiten, start=1):
         ws.column_dimensions[get_column_letter(idx)].width = width
     ws.freeze_panes = "A2"
@@ -838,18 +845,25 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
 
     # Blatt 3: Summen ----------------------------------------------------------
     ws_sum = wb.create_sheet("Summen")
-    ws_sum.append(["Ebene", "Bezeichnung", "Summe (EUR)"])
+    ws_sum.append(["Pos.-Nr.", "Bezeichnung", "Summe (EUR)"])
     for cell in ws_sum[1]:
         cell.fill = HEADER_FILL
         cell.font = HEADER_FONT
 
-    for pos in reversed(doc.positionen):
-        if pos.typ != "Position":
+    toplagen: list[int] = []
+    for pos in doc.positionen:
+        if pos.typ not in {"Gewerk", "Gruppe", "Unterguppe"} or not pos.pos_nr:
             continue
-        label = f"{pos.pos_nr} {pos.kurztext}".strip()
         quelle = pos_zeilen.get(id(pos))
-        ws_sum.append([pos.ebene, label, f"=Positionen!G{quelle}" if quelle else ""])
-    ws_sum.append(["", "GESAMT", f"=SUM(C2:C{ws_sum.max_row})" if ws_sum.max_row >= 2 else ""])
+        if quelle is None:
+            continue
+        ws_sum.append([pos.pos_nr, pos.kurztext, f"=Positionen!H{quelle}"])
+        if len(pos.pos_nr.split(".")) == 1:
+            toplagen.append(ws_sum.max_row)
+    ws_sum.append([
+        "", "GESAMT",
+        "=SUM(" + ",".join(f"C{z}" for z in toplagen) + ")" if toplagen else "",
+    ])
     for cell in ws_sum[ws_sum.max_row]:
         cell.font = SUM_FONT
     ws_sum.column_dimensions["B"].width = 60
