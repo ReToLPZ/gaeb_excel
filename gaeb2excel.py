@@ -905,6 +905,9 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
     ws_sum.freeze_panes = "A2"
 
     ziel.parent.mkdir(parents=True, exist_ok=True)
+    for blatt in wb.worksheets:
+        blatt.sheet_format.defaultRowHeight = 20
+        blatt.sheet_format.customHeight = True
     wb.save(ziel)
 
 

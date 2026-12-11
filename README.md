@@ -91,6 +91,8 @@ Die Preise sind als Excel-Formeln hinterlegt: Gesamtpreis = Menge × Einzelpreis
 Gruppen-Summen als SUM-Formeln ueber ihre Positionen, Gesamtsumme als SUM-Formel.
 Die Zuordnung der Positionen zu ihren Gruppen erfolgt über die Dokumentstruktur
 (Stapel-Logik) und funktioniert daher auch bei abweichenden Nummerierungsschemata.
+
+Alle Blätter werden mit der Standard-Zeilenhöhe 20 erzeugt.
 Fehlende Einzelpreise (z. B. bei Anfragen) werden einfach in der Spalte
 Einzelpreis nachgetragen - alle Summen rechnen dann automatisch.
 
