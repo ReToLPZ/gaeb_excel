@@ -48,7 +48,7 @@ class Position:
     pos_nr: str = ""
     ebene: int = 1
     typ: str = "Position"          # Position / Gewerk / Gruppe / Unterguppe
-    pos_typ: str = ""              # Normalposition / Bedarfsposition / Pauschalposition
+    pos_typ: str = ""              # GAEB-Positionsart, z. B. "N - Normalposition"
     kurztext: str = ""
     langtext: str = ""
     einheit: str = ""
@@ -139,6 +139,35 @@ def _ascii_text(daten: bytes) -> str:
         return daten.decode("cp1252")
     except UnicodeDecodeError:
         return daten.decode("cp437", errors="replace")
+
+
+_POSITIONSART = {
+    "N": "N - Normalposition",
+    "E": "E - Bedarfspos. o. GB",
+    "M": "M - Bedarfspos m. GB",
+    "A": "A - Alternativposition",
+    "G": "G - Grundposition",
+    "B": "B - Bezugsposition",
+    "W": "W - Wiederholungsposition",
+    "L": "L - Leitbeschreibung",
+    "S": "S - Stundenlohnarbeiten",
+    "Z": "Z - Zuschlagsposition",
+    "K": "K - Kombiposition",
+    "P": "P - Pauschalposition",
+    "H": "H - Hinweistext",
+    "AB": "AB - Ausführungsbeschreibung",
+    "BA": "BA - Block einer Ausführungsb.",
+    "UB": "UB - Unterbeschreibung",
+    "LO": "LO - Los",
+    "NG": "NG - Normalgruppe",
+    "GG": "GG - Grundgruppe",
+    "AG": "AG - Alternativgruppe",
+    "VR": "VR - Vertragliche Regelung",
+}
+
+
+def _positionsart(code: str) -> str:
+    return _POSITIONSART.get(code.strip().upper(), "")
 
 
 def _oz_normalisieren(oz: str) -> str:
@@ -388,9 +417,12 @@ class GaebXmlParser:
         pos.ep = _zahl(_text(self._finde(dal, "EP")))
         pos.gp = _zahl(_text(self._finde(dal, "GP")))
         if self._finde(dal, "LumpSumItem") is not None:
-            pos.pos_typ = "Pauschalposition"
-        elif self._finde(dal, "Provis") is not None:
-            pos.pos_typ = "Bedarfsposition"
+            pos.pos_typ = _positionsart("P")
+        else:
+            provis = self._finde(dal, "Provis")
+            if provis is not None:
+                art = "M" if "withtotal" in (provis.text or "").lower() else "E"
+                pos.pos_typ = _positionsart(art)
 
         kurzt = self._finde(dal, "OutlineText", "TmDsc", "Kurztext")
         if kurzt is None:
@@ -587,10 +619,10 @@ class Gaeb2000Parser:
                     einheit = einheit_teile[0] if einheit_teile else ""
                     kennz = m.group(2).upper()
                     pos_typ = ""
-                    if len(kennz) >= 2 and kennz[1] == "E":
-                        pos_typ = "Bedarfsposition"
-                    elif einheit.lower().startswith("psch"):
-                        pos_typ = "Pauschalposition"
+                    if einheit.lower().startswith("psch"):
+                        pos_typ = _positionsart("P")
+                    elif len(kennz) >= 2 and kennz[1] != "N":
+                        pos_typ = _positionsart(kennz[1])
                     current = Position(
                         pos_nr=oz,
                         ebene=min(9, max(1, len(oz_tokens))),
@@ -694,7 +726,7 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
             pos.pos_nr,
             pos.ebene,
             pos.typ,
-            (pos.pos_typ or "Normalposition") if pos.typ == "Position" else "",
+            (pos.pos_typ or "N - Normalposition") if pos.typ == "Position" else "",
             pos.kurztext,
             pos.einheit,
             _fmt_zahl(pos.menge),
@@ -884,11 +916,13 @@ class GaebBracketParser:
         pos.ep = _zahl(self._kind_wert(el, "einzelpreis", "preis", "ep"))
         pos.gp = _zahl(self._kind_wert(el, "gesamtpreis", "gp"))
         if self._kind_wert(el, "_gaebxml_lumpsumitem", "lumpsumitem").lower() == "yes":
-            pos.pos_typ = "Pauschalposition"
-        elif self._kind_wert(el, "bedarf"):
-            pos.pos_typ = "Bedarfsposition"
+            pos.pos_typ = _positionsart("P")
+        else:
+            bedarf = self._kind_wert(el, "bedarf")
+            if bedarf:
+                pos.pos_typ = _positionsart(bedarf[:2]) or _positionsart(bedarf[:1])
         if not pos.pos_typ and pos.einheit.lower().startswith("psch"):
-            pos.pos_typ = "Pauschalposition"
+            pos.pos_typ = _positionsart("P")
         if not pos.pos_nr and pos.kurztext:
             m = re.match(r"^(\d+(?:\.\d+)*)\s+(.*)$", pos.kurztext)
             if m:

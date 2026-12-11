@@ -105,9 +105,10 @@ if (BASIS / "50_18_142_50_18_142_Elektroinstallation.X83").exists():
            == [p.pos_typ for p in ergebnisse["P83"]]
            == [p.pos_typ for p in ergebnisse["X83"]])
     from collections import Counter
-    typen = Counter((p.pos_typ or "Normalposition") for p in ergebnisse["X83"])
+    typen = Counter((p.pos_typ or "N - Normalposition") for p in ergebnisse["X83"])
     pruefe("34 Bedarfspositionen, 18 Pauschalpositionen",
-           typen["Bedarfsposition"] == 34 and typen["Pauschalposition"] == 18)
+           typen["E - Bedarfspos. o. GB"] == 34 and typen["P - Pauschalposition"] == 18
+           and typen["N - Normalposition"] == 334)
 
 print()
 if FEHLER:
