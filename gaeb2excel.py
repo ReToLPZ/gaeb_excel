@@ -860,15 +860,39 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
         ws_sum.append([pos.pos_nr, pos.kurztext, f"=Positionen!H{quelle}"])
         if len(pos.pos_nr.split(".")) == 1:
             toplagen.append(ws_sum.max_row)
-    ws_sum.append([
-        "", "GESAMT",
-        "=SUM(" + ",".join(f"C{z}" for z in toplagen) + ")" if toplagen else "",
-    ])
-    for cell in ws_sum[ws_sum.max_row]:
-        cell.font = SUM_FONT
+    prozent_zeilen: set[int] = set()
+    if toplagen:
+        ws_sum.append([
+            "", "LV-Summe netto:",
+            "=SUM(" + ",".join(f"C{z}" for z in toplagen) + ")",
+        ])
+        netto = ws_sum.max_row
+        ws_sum.append(["", "Nachlass in [%]:", ""])
+        prozent_zeilen.add(ws_sum.max_row)
+        nachlass_pct = ws_sum.max_row
+        ws_sum.append(["", "Nachlass absolut:", f"=C{netto}*C{nachlass_pct}"])
+        nachlass_abs = ws_sum.max_row
+        ws_sum.append(["", "Pauschalsumme:", ""])
+        pauschal = ws_sum.max_row
+        ws_sum.append(["", "Zwischensumme:", f"=C{netto}-C{nachlass_abs}+C{pauschal}"])
+        zwischensumme = ws_sum.max_row
+        ws_sum.append(["", "USt. (%):", ""])
+        prozent_zeilen.add(ws_sum.max_row)
+        ust = ws_sum.max_row
+        ws_sum.append(["", "Bruttosumme:", f"=C{zwischensumme}*(1+C{ust})"])
+        for r in range(netto, ws_sum.max_row + 1):
+            for cell in ws_sum[r]:
+                cell.font = SUM_FONT
+    else:
+        ws_sum.append(["", "GESAMT", ""])
+        for cell in ws_sum[ws_sum.max_row]:
+            cell.font = SUM_FONT
     ws_sum.column_dimensions["B"].width = 60
     for row in range(2, ws_sum.max_row + 1):
-        ws_sum.cell(row=row, column=3).number_format = "#,##0.00"
+        if row not in prozent_zeilen:
+            ws_sum.cell(row=row, column=3).number_format = "#,##0.00"
+        else:
+            ws_sum.cell(row=row, column=3).number_format = "0%"
     ws_sum.freeze_panes = "A2"
 
     ziel.parent.mkdir(parents=True, exist_ok=True)
