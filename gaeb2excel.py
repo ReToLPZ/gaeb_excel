@@ -47,7 +47,8 @@ def _sieht_aus_wie_xml(kopf: str) -> bool:
 class Position:
     pos_nr: str = ""
     ebene: int = 1
-    typ: str = "Position"          # Position / Gruppe / Unterguppe / Zwischensumme
+    typ: str = "Position"          # Position / Gewerk / Gruppe / Unterguppe
+    pos_typ: str = ""              # Normalposition / Bedarfsposition / Pauschalposition
     kurztext: str = ""
     langtext: str = ""
     einheit: str = ""
@@ -386,6 +387,10 @@ class GaebXmlParser:
 
         pos.ep = _zahl(_text(self._finde(dal, "EP")))
         pos.gp = _zahl(_text(self._finde(dal, "GP")))
+        if self._finde(dal, "LumpSumItem") is not None:
+            pos.pos_typ = "Pauschalposition"
+        elif self._finde(dal, "Provis") is not None:
+            pos.pos_typ = "Bedarfsposition"
 
         kurzt = self._finde(dal, "OutlineText", "TmDsc", "Kurztext")
         if kurzt is None:
@@ -579,12 +584,20 @@ class Gaeb2000Parser:
                     oz_tokens = _oz_token_mit_gruppe(m.group(1).strip(), gruppe_oz)
                     oz = ".".join(oz_tokens)
                     einheit_teile = m.group(4).strip().split()
+                    einheit = einheit_teile[0] if einheit_teile else ""
+                    kennz = m.group(2).upper()
+                    pos_typ = ""
+                    if len(kennz) >= 2 and kennz[1] == "E":
+                        pos_typ = "Bedarfsposition"
+                    elif einheit.lower().startswith("psch"):
+                        pos_typ = "Pauschalposition"
                     current = Position(
                         pos_nr=oz,
                         ebene=min(9, max(1, len(oz_tokens))),
                         typ="Position",
+                        pos_typ=pos_typ,
                         menge=int(m.group(3)) / 1000.0,
-                        einheit=einheit_teile[0] if einheit_teile else "",
+                        einheit=einheit,
                     )
                 else:
                     m = re.match(r"^(\d+(?:\.\d+)*)\s*(.*)$", wert)
@@ -665,7 +678,7 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
     # Blatt 2: Positionen ------------------------------------------------------
     ws = wb.create_sheet("Positionen")
     kopf = [
-        "Pos.-Nr.", "Ebene", "Typ", "Kurztext", "Einheit",
+        "Pos.-Nr.", "Ebene", "Typ", "Positionstyp", "Kurztext", "Einheit",
         "Menge", "Einzelpreis (EUR)", "Gesamtpreis (EUR)", "Langtext",
     ]
     ws.append(kopf)
@@ -681,6 +694,7 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
             pos.pos_nr,
             pos.ebene,
             pos.typ,
+            (pos.pos_typ or "Normalposition") if pos.typ == "Position" else "",
             pos.kurztext,
             pos.einheit,
             _fmt_zahl(pos.menge),
@@ -694,11 +708,11 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
                 cell.fill = GROUP_FILL
                 cell.font = SUM_FONT
         elif pos.typ == "Position":
-            ws.cell(row=row_idx, column=6).number_format = "#,##0.00"
-            ws.cell(row=row_idx, column=7).number_format = "#,##0.0000"
-            ws.cell(row=row_idx, column=8).number_format = "#,##0.00"
+            ws.cell(row=row_idx, column=7).number_format = "#,##0.00"
+            ws.cell(row=row_idx, column=8).number_format = "#,##0.0000"
+            ws.cell(row=row_idx, column=9).number_format = "#,##0.00"
 
-    breiten = [12, 8, 12, 55, 8, 12, 16, 16, 50]
+    breiten = [12, 8, 12, 17, 55, 8, 12, 16, 16, 50]
     for idx, width in enumerate(breiten, start=1):
         ws.column_dimensions[get_column_letter(idx)].width = width
     ws.freeze_panes = "A2"
@@ -869,6 +883,12 @@ class GaebBracketParser:
             pos.langtext = self._kind_wert(el, "langtext", "lngtxt")
         pos.ep = _zahl(self._kind_wert(el, "einzelpreis", "preis", "ep"))
         pos.gp = _zahl(self._kind_wert(el, "gesamtpreis", "gp"))
+        if self._kind_wert(el, "_gaebxml_lumpsumitem", "lumpsumitem").lower() == "yes":
+            pos.pos_typ = "Pauschalposition"
+        elif self._kind_wert(el, "bedarf"):
+            pos.pos_typ = "Bedarfsposition"
+        if not pos.pos_typ and pos.einheit.lower().startswith("psch"):
+            pos.pos_typ = "Pauschalposition"
         if not pos.pos_nr and pos.kurztext:
             m = re.match(r"^(\d+(?:\.\d+)*)\s+(.*)$", pos.kurztext)
             if m:
