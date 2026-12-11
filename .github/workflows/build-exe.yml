@@ -26,6 +26,7 @@ jobs:
         run: |
           python gaeb2excel.py tests/sample_x31.xml
           python gaeb2excel.py tests/sample_d83.D83 -o tests/sample_d83.xlsx
+          python tests/pruefe.py
 
       - name: EXE bauen
         run: pyinstaller --onefile --name gaeb2excel gaeb2excel.py

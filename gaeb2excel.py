@@ -133,6 +133,41 @@ def _ist(tag: str, name: str) -> bool:
     return tag.lower() == name.lower()
 
 
+def _ascii_text(daten: bytes) -> str:
+    try:
+        return daten.decode("cp1252")
+    except UnicodeDecodeError:
+        return daten.decode("cp437", errors="replace")
+
+
+def _oz_normalisieren(oz: str) -> str:
+    teile = oz.split()
+    return ".".join(teile) if teile else oz.strip()
+
+
+def _oz_token_mit_gruppe(oz_text: str, gruppe_oz: list[str]) -> list[str]:
+    toks = oz_text.split()
+    if not gruppe_oz:
+        return toks
+    if toks[:len(gruppe_oz)] == gruppe_oz:
+        return toks
+    g = len(gruppe_oz)
+    kompakt = "".join(gruppe_oz)
+    ohne_leer = oz_text.replace(" ", "")
+    if len(toks) <= g and ohne_leer.startswith(kompakt) and len(ohne_leer) > len(kompakt):
+        return list(gruppe_oz) + [ohne_leer[len(kompakt):]]
+    return toks
+
+
+def _oz_aus_code(code: str) -> str:
+    code = code.strip()
+    if not re.fullmatch(r"\d{6,}", code) or len(code) % 2:
+        return code
+    teile = [code[i:i + 2] for i in range(0, len(code) - 4, 2)]
+    teile.append(code[-4:])
+    return ".".join(str(int(t)) for t in teile)
+
+
 # --------------------------------------------------------------------------
 # GAEB-XML-Parser
 # --------------------------------------------------------------------------
@@ -144,6 +179,7 @@ class GaebXmlParser:
         self.path = path
         self.tree = ET.parse(path)
         self.root = self.tree.getroot()
+        self._grp_counter: dict[int, int] = {}
 
     # -- allgemeine Helfer ---------------------------------------------------
 
@@ -263,12 +299,22 @@ class GaebXmlParser:
 
     def _parse_ctgy(self, ctgy: ET.Element, doc: GaebDokument, ebene: int) -> None:
         rno = ctgy.get("RNoPrj", "")
-        lab = _text(ctgy.find("LabPrj"))
+        if not rno:
+            self._grp_counter[ebene] = self._grp_counter.get(ebene, 0) + 1
+            for tiefer in [t for t in self._grp_counter if t > ebene]:
+                del self._grp_counter[tiefer]
+            rno = ".".join(str(self._grp_counter[i]) for i in sorted(self._grp_counter) if i <= ebene)
+        lab = _text(self._finde(ctgy, "LabPrj", "LblTx", "Lbl"))
         for body in ctgy.iter():
             if _ist(_local(body.tag), "BoQBody"):
                 if lab:
                     doc.positionen.append(
-                        Position(pos_nr=rno, ebene=ebene, typ="Gewerk", kurztext=lab)
+                        Position(
+                            pos_nr=rno,
+                            ebene=ebene,
+                            typ="Gewerk" if ebene <= 1 else "Gruppe",
+                            kurztext=lab,
+                        )
                     )
                 self._parse_body(body, doc, ebene + 1)
                 break
@@ -320,11 +366,16 @@ class GaebXmlParser:
     def _parse_dal(self, dal: ET.Element, doc: GaebDokument, ebene: int) -> None:
         pos = Position(ebene=ebene)
         pos.pos_nr = dal.get("RNoPrj", "") or _text(self._finde(dal, "Lbl"))
+        if not pos.pos_nr:
+            code = _text(self._finde(dal, "CodeText"))
+            if code and re.fullmatch(r"\d{6,}", code) and len(code) % 2 == 0:
+                pos.pos_nr = _oz_aus_code(code)
+        if not pos.pos_nr:
+            pos.pos_nr = dal.get("RNoPart", "")
 
         qty = self._finde(dal, "Qty")
-        menge_bereich = qty if qty is not None else dal
-        pos.einheit = _text(self._finde(menge_bereich, "Qun", "Qu"))
-        mengen_wert = _zahl(_text(self._finde(menge_bereich, "Qtyval")))
+        pos.einheit = _text(self._finde(dal, "Qun", "Qu"))
+        mengen_wert = _zahl(_text(self._finde(dal, "Qtyval")))
         if mengen_wert is None and qty is not None:
             mengen_wert = _zahl(qty.get("Qtyval") or qty.get("Qty"))
         if mengen_wert is None and qty is not None:
@@ -336,11 +387,15 @@ class GaebXmlParser:
         pos.ep = _zahl(_text(self._finde(dal, "EP")))
         pos.gp = _zahl(_text(self._finde(dal, "GP")))
 
-        kurzt = self._finde(dal, "TmDsc", "Kurztext", "CodeText")
+        kurzt = self._finde(dal, "OutlineText", "TmDsc", "Kurztext")
+        if kurzt is None:
+            kurzt = self._finde(dal, "CodeText")
         if kurzt is not None:
             pos.kurztext = _text(kurzt)
 
-        langt = self._finde(dal, "LngTxt", "Description")
+        langt = self._finde(dal, "DetailTxt", "LngTxt")
+        if langt is None:
+            langt = self._finde(dal, "Description")
         if langt is not None:
             teile = [
                 _text(el)
@@ -390,7 +445,7 @@ class Gaeb2000Parser:
         if b"\x00" in daten[:200]:
             text = daten.decode("utf-16", errors="replace")
         else:
-            text = daten.decode("latin-1", errors="replace")
+            text = _ascii_text(daten)
         zeilen = text.splitlines()
         # fortlaufende Satzesnummern am Zeilenende (letzte 6 Stellen) entfernen
         mit_nummer = sum(
@@ -428,6 +483,17 @@ class Gaeb2000Parser:
         current: Position | None = None
         langtext_teile: list[str] = []
         datei_titel = ""
+        vorherige_satzart = ""
+        gruppe_oz: list[str] = []
+
+        def abschliessen() -> None:
+            nonlocal current, langtext_teile
+            if current is not None:
+                if langtext_teile:
+                    current.langtext = "\n".join(langtext_teile)
+                doc.positionen.append(current)
+                current = None
+                langtext_teile = []
 
         for raw in self.lines:
             line = raw.rstrip("\r\n")
@@ -442,6 +508,8 @@ class Gaeb2000Parser:
                 attr = self._TEXT_FIELDS.get((satz, feld))
                 if satz == "01" and feld == "0100":
                     datei_titel = wert
+                elif satz == "01" and not feld:
+                    datei_titel = datei_titel or wert[:40].strip()
                 elif attr:
                     if not getattr(doc, attr):
                         setattr(doc, attr, wert)
@@ -473,41 +541,89 @@ class Gaeb2000Parser:
                     elif feld == "30":
                         current.gp = _zahl(wert)
 
-            elif satz == "21" and wert:
-                # Aufmass-Phasen (D83): Satzart 21 = Position (Nummer + Kurztext)
-                if current is not None:
-                    if langtext_teile:
-                        current.langtext = "\n".join(langtext_teile)
-                    doc.positionen.append(current)
-                langtext_teile = []
-                m = re.match(r"^(\d+(?:\.\d+)*)\s*(.*)$", wert)
-                if m and not re.match(r"^\d+\s*$", wert):
-                    pos_nr = (feld + m.group(1)) if feld.endswith(".") else m.group(1)
-                    current = Position(pos_nr=pos_nr, kurztext=m.group(2).strip())
+            elif satz == "11":
+                abschliessen()
+                tokens = [t for t in line[2:].split() if t.isdigit()]
+                if tokens:
+                    if gruppe_oz and len(tokens) == len(gruppe_oz):
+                        tokens = _oz_token_mit_gruppe(" ".join(tokens), gruppe_oz[:-1])
+                    elif gruppe_oz and len(tokens) == len(gruppe_oz) - 1:
+                        aufgeloest = _oz_token_mit_gruppe(" ".join(tokens), gruppe_oz[:-1])
+                        if len(aufgeloest) == len(gruppe_oz):
+                            tokens = aufgeloest
+                    gruppe_oz = tokens
+
+            elif satz == "12":
+                abschliessen()
+                titel = line[2:].strip()
+                vorherige = doc.positionen[-1] if doc.positionen else None
+                if (vorherige_satzart == "12" and vorherige is not None
+                        and vorherige.typ in {"Gewerk", "Gruppe", "Unterguppe"}):
+                    vorherige.kurztext = f"{vorherige.kurztext} {titel}".strip()
                 else:
-                    current = Position(kurztext=wert)
+                    ebene = max(1, len(gruppe_oz))
+                    doc.positionen.append(
+                        Position(
+                            pos_nr=_oz_normalisieren(" ".join(gruppe_oz)),
+                            ebene=ebene,
+                            typ="Gewerk" if ebene <= 1 else ("Gruppe" if ebene == 2 else "Unterguppe"),
+                            kurztext=titel,
+                        )
+                    )
+
+            elif satz == "21":
+                abschliessen()
+                rest = re.sub(r"\s+\d{6}\s*$", "", line[2:])
+                m = re.match(r"^\s*((?:\d+[ \t]*)+?)([A-Za-z]{2,4})\s+(\d{7,})(.*)$", rest)
+                if m:
+                    oz_tokens = _oz_token_mit_gruppe(m.group(1).strip(), gruppe_oz)
+                    oz = ".".join(oz_tokens)
+                    einheit_teile = m.group(4).strip().split()
+                    current = Position(
+                        pos_nr=oz,
+                        ebene=min(9, max(1, len(oz_tokens))),
+                        typ="Position",
+                        menge=int(m.group(3)) / 1000.0,
+                        einheit=einheit_teile[0] if einheit_teile else "",
+                    )
+                else:
+                    m = re.match(r"^(\d+(?:\.\d+)*)\s*(.*)$", wert)
+                    if m and not re.match(r"^\d+\s*$", wert):
+                        pos_nr = (feld + m.group(1)) if feld.endswith(".") else m.group(1)
+                        current = Position(pos_nr=pos_nr, kurztext=m.group(2).strip())
+                    else:
+                        current = Position(kurztext=wert)
+
+            elif satz == "25":
+                if current is None:
+                    current = Position(typ="Position", kurztext=wert)
+                elif vorherige_satzart == "25":
+                    current.kurztext = f"{current.kurztext} {wert}".strip()
+                elif not current.kurztext:
+                    current.kurztext = wert
 
             elif satz == "26" and current is not None:
-                # Aufmasszeilen: Ergebnis "= X" summieren
-                ergebnisse = re.findall(r"=\s*(-?[\d]+(?:[.,][\d]+)?)", wert)
-                if ergebnisse:
-                    menge = _zahl(ergebnisse[-1])
-                    if menge is not None:
-                        current.menge = (current.menge or 0.0) + menge
-                    if not current.einheit:
-                        m = re.search(
-                            r"=\s*-?[\d]+(?:[.,][\d]+)?\s*([A-Za-z\u00a7\u00b0%]+[0-9]*)", wert
-                        )
-                        if m:
-                            current.einheit = m.group(1)
+                # Textzeilen der Position; ohne feste Menge das "= X"-Ergebnis nutzen
+                text = line[2:].strip()
+                if text:
+                    langtext_teile.append(text)
+                    if current.menge is None:
+                        ergebnisse = re.findall(r"=\s*(-?\d+(?:[.,]\d+)?)", text)
+                        if ergebnisse:
+                            current.menge = _zahl(ergebnisse[-1])
+                            if not current.einheit:
+                                m = re.search(
+                                    r"=\s*-?\d+(?:[.,]\d+)?\s*([A-Za-z\u00a7\u00b0%.]+[0-9]*)", text
+                                )
+                                if m:
+                                    current.einheit = m.group(1)
 
             elif satz == "22" and current is not None and wert:
                 langtext_teile.append(wert)
 
-        if current is not None:
-            if langtext_teile:
-                current.langtext = "\n".join(langtext_teile)
-            doc.positionen.append(current)
+            vorherige_satzart = satz
+
+        abschliessen()
 
         if not doc.projekt:
             doc.projekt = datei_titel or self.path.stem
@@ -624,97 +740,140 @@ class GaebBracketParser:
 
     _POSITIONS_TAGS = {"position", "itm", "item", "dal", "aufmasspos", "positionszeile"}
 
+    _TOKEN = re.compile(r"#begin\[([^\]]+)\]|#end\[([^\]]+)\]|\[end\]|\[([^\]\[]+)\]")
+
     def __init__(self, path: Path):
         self.path = path
         daten = path.read_bytes()
-        enc = "utf-16" if b"\x00" in daten[:200] else "latin-1"
-        self.lines = daten.decode(enc, errors="replace").splitlines()
-
-    @staticmethod
-    def _tokens(zeile: str):
-        for m in re.finditer(
-            r"#begin\[([^\]]+)\]|\[end\]|\[([^\]]+)\]([^\[]*)", zeile
-        ):
-            if m.group(1):
-                yield ("begin", m.group(1), "")
-            elif m.group(0) == "[end]":
-                yield ("end", "", "")
-            else:
-                yield ("wert", m.group(2), m.group(3).strip())
+        if b"\x00" in daten[:200]:
+            self.text = daten.decode("utf-16", errors="replace")
+        else:
+            self.text = _ascii_text(daten)
 
     def _parse_tree(self) -> dict:
         wurzel = {"name": "GAEB", "text": "", "kinder": []}
         stapel = [wurzel]
-        for zeile in self.lines:
-            wert_token = False
-            for art, name, wert in self._tokens(zeile):
-                if art == "end" and wert_token:
-                    # [end] gehoert zum Wert-Token derselben Zeile
-                    wert_token = False
-                    continue
-                wert_token = art == "wert"
-                if art == "begin":
-                    el = {"name": name, "text": "", "kinder": []}
-                    stapel[-1]["kinder"].append(el)
-                    stapel.append(el)
-                elif art == "wert":
-                    stapel[-1]["kinder"].append(
-                        {"name": name, "text": wert, "kinder": []}
+        letzte_art = ""
+        pos = 0
+        for m in self._TOKEN.finditer(self.text):
+            zwischen = self.text[pos:m.start()]
+            pos = m.end()
+            zeilen = [z.strip() for z in zwischen.splitlines() if z.strip()]
+            if zeilen:
+                if letzte_art == "wert" and stapel[-1]["kinder"]:
+                    kind = stapel[-1]["kinder"][-1]
+                    kind["text"] = "\n".join([kind["text"], *zeilen]).strip()
+                else:
+                    stapel[-1]["text"] = "\n".join(
+                        [t for t in (stapel[-1]["text"], *zeilen) if t]
                     )
-                elif len(stapel) > 1:
+            if m.group(1):
+                el = {"name": m.group(1), "text": "", "kinder": []}
+                stapel[-1]["kinder"].append(el)
+                stapel.append(el)
+                letzte_art = "begin"
+            elif m.group(2) is not None:
+                if len(stapel) > 1:
                     stapel.pop()
+                letzte_art = "end"
+            elif m.group(0) == "[end]":
+                if letzte_art == "wert":
+                    letzte_art = ""
+                else:
+                    if len(stapel) > 1:
+                        stapel.pop()
+                    letzte_art = "end"
+            else:
+                stapel[-1]["kinder"].append(
+                    {"name": m.group(3), "text": "", "kinder": []}
+                )
+                letzte_art = "wert"
         return wurzel
 
     @staticmethod
-    def _alle(el: dict):
-        yield el
-        for k in el["kinder"]:
-            yield from GaebBracketParser._alle(k)
+    def _kinder_mit(el: dict, *namen: str) -> list[dict]:
+        erlaubt = {n.lower() for n in namen}
+        return [k for k in el["kinder"] if k["name"].lower() in erlaubt]
+
+    @classmethod
+    def _kind_wert(cls, el: dict, *namen: str) -> str:
+        teile = [k["text"].strip() for k in cls._kinder_mit(el, *namen)]
+        return " ".join(t for t in teile if t)
 
     def parse(self) -> GaebDokument:
         doc = GaebDokument(quelle=self.path.name)
         doc.version = "GAEB Klartext"
         root = self._parse_tree()
 
-        for el in self._alle(root):
-            n = el["name"].lower()
-            if n in {"projekt", "prj", "name", "prjname"} and el["text"] and not doc.projekt:
-                doc.projekt = el["text"]
-            elif n in {"baustelle", "site"} and el["text"] and not doc.baustelle:
-                doc.baustelle = el["text"]
-            elif n == "versjahr" and el["text"]:
-                doc.version = f"GAEB Klartext (VersJahr {el['text']})"
-
-        for el in self._alle(root):
-            if el["name"].lower() not in self._POSITIONS_TAGS:
-                continue
-            kinder = el["kinder"]
-
-            def wert(*schluessel: str) -> str:
-                for s in schluessel:
-                    for k in kinder:
-                        if s in k["name"].lower() and k["text"]:
-                            return k["text"]
-                return ""
-
-            pos = Position()
-            pos.pos_nr = wert("posnr", "nummer", "lbl", "pos")
-            pos.kurztext = wert("kurztext", "tmdsc", "text", "descr")
-            pos.langtext = wert("langtext", "lngtxt")
-            pos.einheit = wert("einheit", "qu", "unit", "me ")
-            pos.menge = _zahl(wert("menge", "qty", "erg", "anzahl"))
-            pos.ep = _zahl(wert("einzelpreis", "preis", "ep"))
-            pos.gp = _zahl(wert("gesamtpreis", "gp"))
-            if not pos.pos_nr:
-                m = re.match(r"^(\d+(?:\.\d+)*)\s*(.*)$", pos.kurztext)
-                if m:
-                    pos.pos_nr, pos.kurztext = m.group(1), m.group(2)
-            if pos.kurztext or pos.pos_nr:
-                doc.positionen.append(pos)
+        self._verarbeite(root, 0, doc)
 
         if not doc.projekt:
             doc.projekt = self.path.stem
         return doc
+
+    def _verarbeite(self, el: dict, ebene: int, doc: GaebDokument,
+                    gruppe_oz: list[str] | None = None) -> None:
+        n = el["name"].lower()
+        text = el["text"].strip()
+        gruppe_oz = gruppe_oz or []
+        kind_ebene = ebene
+        kind_oz = gruppe_oz
+        if n == "lvbereich":
+            oz_text = self._kind_wert(el, "oz")
+            oz_tokens = _oz_token_mit_gruppe(oz_text, gruppe_oz)
+            oz = ".".join(oz_tokens)
+            bez = self._kind_wert(el, "bez", "bezeichnung", "kurztext")
+            if oz or bez:
+                doc.positionen.append(
+                    Position(
+                        pos_nr=oz,
+                        ebene=ebene + 1,
+                        typ="Gewerk" if ebene < 1 else ("Gruppe" if ebene < 2 else "Unterguppe"),
+                        kurztext=bez,
+                    )
+                )
+            kind_ebene = ebene + 1
+            kind_oz = oz_tokens
+        elif n in self._POSITIONS_TAGS:
+            pos = self._position_aus_el(el, ebene + 1, gruppe_oz)
+            if pos.pos_nr or pos.kurztext or pos.langtext or pos.menge is not None:
+                doc.positionen.append(pos)
+            kind_ebene = ebene + 1
+        else:
+            if n in {"projekt", "prj", "name", "prjname"} and text and not doc.projekt:
+                doc.projekt = text
+            elif n in {"baustelle", "site"} and text and not doc.baustelle:
+                doc.baustelle = text
+            elif n == "versjahr" and text:
+                doc.version = f"GAEB Klartext (VersJahr {text})"
+        for k in el["kinder"]:
+            self._verarbeite(k, kind_ebene, doc, kind_oz)
+
+    def _position_aus_el(self, el: dict, ebene: int,
+                         gruppe_oz: list[str] | None = None) -> Position:
+        pos = Position(ebene=ebene, typ="Position")
+        oz_text = self._kind_wert(el, "oz", "posnr", "pos", "lbl", "nummer")
+        pos.pos_nr = ".".join(_oz_token_mit_gruppe(oz_text, gruppe_oz or []))
+        pos.menge = _zahl(self._kind_wert(el, "menge", "qty", "erg", "anzahl"))
+        pos.einheit = self._kind_wert(el, "me", "qun", "qu", "einheit", "unit")
+        besch = None
+        for k in self._kinder_mit(el, "beschreibung", "description", "completetext"):
+            besch = k
+            break
+        if besch is not None:
+            pos.kurztext = self._kind_wert(besch, "kurztext", "tmdsc")
+            pos.langtext = self._kind_wert(besch, "langtext", "lngtxt", "detailtxt")
+        if not pos.kurztext:
+            pos.kurztext = self._kind_wert(el, "kurztext", "tmdsc")
+        if not pos.langtext:
+            pos.langtext = self._kind_wert(el, "langtext", "lngtxt")
+        pos.ep = _zahl(self._kind_wert(el, "einzelpreis", "preis", "ep"))
+        pos.gp = _zahl(self._kind_wert(el, "gesamtpreis", "gp"))
+        if not pos.pos_nr and pos.kurztext:
+            m = re.match(r"^(\d+(?:\.\d+)*)\s+(.*)$", pos.kurztext)
+            if m:
+                pos.pos_nr, pos.kurztext = m.group(1), m.group(2)
+        return pos
 
 
 # --------------------------------------------------------------------------

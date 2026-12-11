@@ -9,6 +9,7 @@ datei oder im Batch über einen ganzen Ordner.
 |---|---|---|
 | GAEB XML (X31, X32, X33, X34, X51, X52, X81–X96, auch als `.xml`) | Strukturparser | vollständig (Positionen, Gruppen, Mengen, Preise, Texte) |
 | GAEB 2000 (`.D81`, `.D82`, `.D83`, `.D86`, `.DA51`, `.P81`–`.P86`, …) | ASCII-Datenaustausch | Best-effort (Hauptpositionen, Mengen, Einheiten, Preise, Langtexte) |
+| GAEB-Klartext (`#begin[...]/[end]`, z. B. `.P83`) | Klartext-Parser | vollständig (LVBereich-Gruppen, OZ, Mengen, ME, Kurz-/Langtexte) |
 
 Die Format-Erkennung erfolgt automatisch am Dateiinhalt – die Endung spielt
 kaum eine Rolle. Alle Phasen-Kennungen (D/A/P/X + Zahl) werden akzeptiert.
@@ -17,6 +18,16 @@ Zusätzlich werden erkannt und automatisch entpackt/entschlüsselt:
 
 - **UTF-16-kodierte Dateien** (häufig bei Exporten aus Windows-AVA-Software)
 - **ZIP-Container** (GAEB-Datei im ZIP-Archiv)
+
+## Tests
+
+```bash
+python tests/pruefe.py
+```
+
+Prüft alle Beispieldateien im Ordner `tests/` sowie – falls im Repository
+vorhanden – die echten Beispieldateien (Elektroinstallation in D83/P83/X83)
+auf vollständige und übereinstimmende Auswertung.
 
 ## Diagnose bei Problemen
 

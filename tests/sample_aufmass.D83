@@ -1,15 +1,18 @@
 00        83L                                                 1122PPPPI90 000001
 01Elektroinstallation                     07.03.1901.04.1915:0015.04.19   000002
 02GFaI Berlin                                                             000003
-03Vollack GmbH & Co.KG                                                    000004
-08EUR   EUR                                                               000005
-20 01.01.010Elektroinstallation Erdgeschoss                               000006
-21 01.01.001Kabel NYY-J 3x1,5 verlegen                                    000007
-26 2,50 * 3,00 = 7,50 m                                                   000008
-26 4,00 * 2,00 = 8,00 m                                                   000009
-25                                                                         000010
-21 01.01.002Schalter UP embeden                                           000011
-26 6 * 4 = 24 Stk                                                         000012
-21 01.02.001Verteilerkasten 36TE montieren                                000013
-26 1 * 3 = 3 Stk                                                          000014
-999 999999                                                                000015
+08EUR   EUR                                                               000004
+20                                                                        000005
+26   ZTV-Text vor den Positionen                                          000006
+11 1       N                                                              000007
+12Elektrotechnik                                                          000008
+11 1 1     N                                                              000009
+12Niederspannungsschaltanlage (443)                                       000010
+21 1 1  10 NNN         00000001000St.                                     000011
+25Schaltanlage 250 A (GHV-A)                                              000012
+26   Schaltanlage als Standverteiler in Schrankbauform                    000013
+26   mit Sockel 200 mm                                                    000014
+21 1 1  20 NNN         00000003000m                                       000015
+25Kabel NYY-J 3x1,5 verlegen                                              000016
+26   in Rohr/Unterflurkanal                                               000017
+999 999999                                                                000018
