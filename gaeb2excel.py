@@ -170,6 +170,14 @@ def _positionsart(code: str) -> str:
     return _POSITIONSART.get(code.strip().upper(), "")
 
 
+_GRUPPENART = {"N": "NG", "G": "GG", "A": "AG", "L": "LO", "V": "VR"}
+
+
+def _gruppenart(code: str) -> str:
+    zeichen = (code or "").strip().upper()[:1]
+    return _POSITIONSART.get(_GRUPPENART.get(zeichen, "NG"), "")
+
+
 def _oz_normalisieren(oz: str) -> str:
     teile = oz.split()
     return ".".join(teile) if teile else oz.strip()
@@ -320,6 +328,8 @@ class GaebXmlParser:
             tag = _local(line.tag)
             if _ist(tag, "Itemlist"):
                 self._parse_itemlist(line, doc, ebene)
+            elif _ist(tag, "Remark"):
+                self._remark(line, doc)
             elif _ist(tag, "Prjgrp"):
                 prj = line.find("Prj")
                 if prj is not None:
@@ -343,6 +353,7 @@ class GaebXmlParser:
                             pos_nr=rno,
                             ebene=ebene,
                             typ="Gewerk" if ebene <= 1 else "Gruppe",
+                            pos_typ=_gruppenart(""),
                             kurztext=lab,
                         )
                     )
@@ -367,6 +378,8 @@ class GaebXmlParser:
                     self._parse_dal(dal, doc, ebene)
             elif _ist(tag, "Item"):
                 self._parse_dal(line, doc, ebene)
+            elif _ist(tag, "Remark"):
+                self._remark(line, doc)
             elif _ist(tag, "Slct") or _ist(tag, "Itemlist"):
                 self._parse_itemlist(line, doc, ebene)
 
@@ -378,6 +391,7 @@ class GaebXmlParser:
                 pos_nr=rno,
                 ebene=ebene,
                 typ="Unterguppe" if ebene > 2 else "Gruppe",
+                pos_typ=_gruppenart(""),
                 kurztext=lab,
             )
         )
@@ -385,6 +399,31 @@ class GaebXmlParser:
             self._parse_itemlist(child, doc, ebene + 1)
         for child in divisn.findall("Dal"):
             self._parse_dal(child, doc, ebene + 1)
+
+    def _remark(self, el: ET.Element, doc: GaebDokument) -> None:
+        langt = self._finde(el, "DetailTxt", "LngTxt")
+        if langt is None:
+            langt = self._finde(el, "Description")
+        if langt is None:
+            return
+        teile = [
+            _text(x)
+            for x in langt.iter()
+            if x is not langt and len(x) == 0
+        ]
+        text = "\n".join(t for t in teile if t).strip()
+        if not text:
+            return
+        zeilen = [t.strip() for t in text.splitlines() if t.strip()]
+        kurz = _text(self._finde(el, "OutlineText", "Kurztext", "TmDsc"))
+        doc.positionen.append(
+            Position(
+                typ="Hinweis",
+                pos_typ=_positionsart("H"),
+                kurztext=kurz or (zeilen[0] if zeilen else text),
+                langtext=text,
+            )
+        )
 
     def _finde(self, el: ET.Element, *names: str) -> ET.Element | None:
         wanted = {n.lower() for n in names}
@@ -522,15 +561,32 @@ class Gaeb2000Parser:
         datei_titel = ""
         vorherige_satzart = ""
         gruppe_oz: list[str] = []
+        gruppen_code = ""
+        text_aktiv = False
+        gruppen_text: list[str] = []
 
         def abschliessen() -> None:
-            nonlocal current, langtext_teile
+            nonlocal current, langtext_teile, text_aktiv, gruppen_text
             if current is not None:
                 if langtext_teile:
                     current.langtext = "\n".join(langtext_teile)
                 doc.positionen.append(current)
                 current = None
                 langtext_teile = []
+            if gruppen_text:
+                text = "\n".join(gruppen_text).strip()
+                zeilen_text = [t.strip() for t in gruppen_text if t.strip()]
+                if text:
+                    doc.positionen.append(
+                        Position(
+                            typ="Hinweis",
+                            pos_typ=_positionsart("H"),
+                            kurztext=zeilen_text[0] if zeilen_text else text,
+                            langtext=text,
+                        )
+                    )
+                gruppen_text = []
+            text_aktiv = False
 
         for raw in self.lines:
             line = raw.rstrip("\r\n")
@@ -568,6 +624,9 @@ class Gaeb2000Parser:
                         current = Position(pos_nr=pos_nr, kurztext=m.group(2).strip())
                     else:
                         current = Position(kurztext=wert)
+                elif not feld:
+                    abschliessen()
+                    text_aktiv = True
                 elif current is not None:
                     if feld == "10":
                         current.menge = _zahl(wert)
@@ -580,6 +639,8 @@ class Gaeb2000Parser:
 
             elif satz == "11":
                 abschliessen()
+                codes11 = [t for t in line[2:].split() if not t.isdigit()]
+                gruppen_code = codes11[0] if codes11 else ""
                 tokens = [t for t in line[2:].split() if t.isdigit()]
                 if tokens:
                     if gruppe_oz and len(tokens) == len(gruppe_oz):
@@ -604,6 +665,7 @@ class Gaeb2000Parser:
                             pos_nr=_oz_normalisieren(" ".join(gruppe_oz)),
                             ebene=ebene,
                             typ="Gewerk" if ebene <= 1 else ("Gruppe" if ebene == 2 else "Unterguppe"),
+                            pos_typ=_gruppenart(gruppen_code),
                             kurztext=titel,
                         )
                     )
@@ -647,10 +709,13 @@ class Gaeb2000Parser:
                 elif not current.kurztext:
                     current.kurztext = wert
 
-            elif satz == "26" and current is not None:
+            elif satz == "26":
                 # Textzeilen der Position; ohne feste Menge das "= X"-Ergebnis nutzen
                 text = line[2:].strip()
-                if text:
+                if text_aktiv:
+                    if text:
+                        gruppen_text.append(text)
+                elif current is not None and text:
                     langtext_teile.append(text)
                     if current.menge is None:
                         ergebnisse = re.findall(r"=\s*(-?\d+(?:[.,]\d+)?)", text)
@@ -724,7 +789,10 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
         gp = pos.gp_berechnet
         ws.append([
             pos.pos_nr,
-            (pos.pos_typ or "N - Normalposition") if pos.typ == "Position" else "",
+            pos.pos_typ
+            or ("N - Normalposition" if pos.typ == "Position"
+                else "NG - Normalgruppe" if pos.typ in {"Gewerk", "Gruppe", "Unterguppe"}
+                else ""),
             pos.kurztext,
             pos.einheit,
             _fmt_zahl(pos.menge),
@@ -873,11 +941,31 @@ class GaebBracketParser:
                         pos_nr=oz,
                         ebene=ebene + 1,
                         typ="Gewerk" if ebene < 1 else ("Gruppe" if ebene < 2 else "Unterguppe"),
+                        pos_typ=_gruppenart(""),
                         kurztext=bez,
                     )
                 )
             kind_ebene = ebene + 1
             kind_oz = oz_tokens
+        elif n == "hinweis":
+            besch = None
+            for k in self._kinder_mit(el, "beschreibung", "description", "completetext"):
+                besch = k
+                break
+            if besch is not None:
+                kurz = self._kind_wert(besch, "kurztext", "tmdsc").strip()
+                lang = self._kind_wert(besch, "langtext", "lngtxt", "detailtxt").strip()
+                text = lang or kurz
+                if text:
+                    zeilen = [t for t in text.splitlines() if t.strip()]
+                    doc.positionen.append(
+                        Position(
+                            typ="Hinweis",
+                            pos_typ=_positionsart("H"),
+                            kurztext=kurz or (zeilen[0] if zeilen else text),
+                            langtext=text,
+                        )
+                    )
         elif n in self._POSITIONS_TAGS:
             pos = self._position_aus_el(el, ebene + 1, gruppe_oz)
             if pos.pos_nr or pos.kurztext or pos.langtext or pos.menge is not None:

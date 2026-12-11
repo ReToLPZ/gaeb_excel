@@ -109,6 +109,19 @@ if (BASIS / "50_18_142_50_18_142_Elektroinstallation.X83").exists():
     pruefe("34 Bedarfspositionen, 18 Pauschalpositionen",
            typen["E - Bedarfspos. o. GB"] == 34 and typen["P - Pauschalposition"] == 18
            and typen["N - Normalposition"] == 334)
+    gliederung = {}
+    for ende in ["D83", "P83", "X83"]:
+        alle = parse_gaeb_datei(
+            BASIS / f"50_18_142_50_18_142_Elektroinstallation.{ende}").positionen
+        hinweise = sum(1 for p in alle if p.typ == "Hinweis")
+        gruppen = [p for p in alle if p.typ in {"Gewerk", "Gruppe", "Unterguppe"}]
+        pruefe(f"{ende}: 19 Hinweistexte, 16 Gruppen als NG",
+               hinweise == 19 and len(gruppen) == 16
+               and all(p.pos_typ == "NG - Normalgruppe" for p in gruppen))
+        gliederung[ende] = [(p.pos_nr, p.typ, p.pos_typ) for p in alle
+                            if p.typ != "Position"]
+    pruefe("D83/P83/X83: gleiche Gliederung (Gruppen + Texte)",
+           gliederung["D83"] == gliederung["P83"] == gliederung["X83"])
 
 print()
 if FEHLER:
