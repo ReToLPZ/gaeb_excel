@@ -792,7 +792,7 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
         cell.alignment = Alignment(horizontal="center", vertical="center")
         cell.border = BORDER
 
-    zeilen_info: list[tuple[str, str, int]] = []
+    zeilen_info: list[tuple[str, str, int, int]] = []
     pos_zeilen: dict[int, int] = {}
     for pos in doc.positionen:
         ws.append([
@@ -809,7 +809,7 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
             _fmt_zahl(pos.gp_berechnet),
         ])
         row_idx = ws.max_row
-        zeilen_info.append((pos.typ, pos.pos_nr, row_idx))
+        zeilen_info.append((pos.typ, pos.pos_nr, pos.ebene, row_idx))
         pos_zeilen[id(pos)] = row_idx
         if pos.typ in {"Gruppe", "Unterguppe", "Gewerk"}:
             for cell in ws[row_idx]:
@@ -823,19 +823,26 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
             if pos.gp is None and _hat_preis(pos.pos_typ):
                 ws.cell(row=row_idx, column=8).value = f"=F{row_idx}*G{row_idx}"
 
-    for typ_g, nr_g, zeile_g in reversed(zeilen_info):
-        if typ_g not in {"Gruppe", "Unterguppe", "Gewerk"} or not nr_g:
+    stapel: list[tuple[int, int]] = []
+    mitglieder: dict[int, list[int]] = {}
+    topgruppen: list[int] = []
+    for typ, _nr, eben, zeile in zeilen_info:
+        if typ == "Hinweis":
             continue
-        tiefe = len(nr_g.split("."))
-        mitglieder = [
-            z for typ, nr, z in zeilen_info
-            if typ in {"Position", "Gruppe", "Unterguppe", "Gewerk"} and nr
-            and nr.startswith(nr_g + ".") and len(nr.split(".")) == tiefe + 1
-        ]
-        if mitglieder:
-            ws.cell(row=zeile_g, column=8).value = (
-                "=SUM(" + ",".join(f"H{z}" for z in mitglieder) + ")"
-            )
+        if typ in {"Gewerk", "Gruppe", "Unterguppe"}:
+            while stapel and stapel[-1][0] >= eben:
+                stapel.pop()
+            if stapel:
+                mitglieder.setdefault(stapel[-1][1], []).append(zeile)
+            else:
+                topgruppen.append(zeile)
+            stapel.append((eben, zeile))
+        elif stapel:
+            mitglieder.setdefault(stapel[-1][1], []).append(zeile)
+    for zeile_g, zs in mitglieder.items():
+        ws.cell(row=zeile_g, column=8).value = (
+            "=SUM(" + ",".join(f"H{z}" for z in zs) + ")"
+        )
 
     breiten = [12, 17, 55, 50, 8, 12, 16, 16]
     for idx, width in enumerate(breiten, start=1):
@@ -851,14 +858,15 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
         cell.font = HEADER_FONT
 
     toplagen: list[int] = []
+    top_set = set(topgruppen)
     for pos in doc.positionen:
-        if pos.typ not in {"Gewerk", "Gruppe", "Unterguppe"} or not pos.pos_nr:
+        if pos.typ not in {"Gewerk", "Gruppe", "Unterguppe"}:
             continue
         quelle = pos_zeilen.get(id(pos))
         if quelle is None:
             continue
         ws_sum.append([pos.pos_nr, pos.kurztext, f"=Positionen!H{quelle}"])
-        if len(pos.pos_nr.split(".")) == 1:
+        if quelle in top_set:
             toplagen.append(ws_sum.max_row)
     prozent_zeilen: set[int] = set()
     if toplagen:
@@ -884,8 +892,8 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
         for r in range(netto, ws_sum.max_row + 1):
             for cell in ws_sum[r]:
                 cell.font = SUM_FONT
-    else:
-        ws_sum.append(["", "GESAMT", ""])
+    elif not mitglieder and not toplagen:
+        ws_sum.append(["", "LV-Summe netto:", f"=SUM(Positionen!H2:H{ws.max_row})"])
         for cell in ws_sum[ws_sum.max_row]:
             cell.font = SUM_FONT
     ws_sum.column_dimensions["B"].width = 60

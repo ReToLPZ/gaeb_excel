@@ -140,6 +140,33 @@ if (BASIS / "50_18_142_50_18_142_Elektroinstallation.X83").exists():
            formeln == 352 and grpen == 16)
     tmp.unlink(missing_ok=True)
 
+print("Synthetisch: abweichende Nummerierung (Stapel-Logik)")
+import tempfile
+_d83 = Path(tempfile.gettempdir()) / "abweichend.D83"
+_d83.write_text(
+    "03Test\n08EUR   EUR\n"
+    "11 1       N\n12Gruppe Eins\n"
+    "11 1 1     N\n12Untergruppe\n"
+    "21 1 NNN         00000001000St.\n25Erste\n"
+    "21 2 NNN         0000002000m\n25Zweite\n99\n",
+    encoding="cp437")
+_xlsx = Path(tempfile.gettempdir()) / "abweichend.xlsx"
+schreibe_excel(parse_gaeb_datei(_d83), _xlsx)
+_w = load_workbook(_xlsx)["Positionen"]
+pruefe("Gruppe ohne Praefix-Positionen: Gruppe Eins = SUM(H3)",
+       _w.cell(row=2, column=8).value == "=SUM(H3)")
+pruefe("Untergruppe = SUM(H4,H5)",
+       _w.cell(row=3, column=8).value == "=SUM(H4,H5)")
+pruefe("Positionen ohne Gruppenpraefix erhalten GP-Formeln",
+       _w.cell(row=4, column=8).value == "=F4*G4"
+       and _w.cell(row=5, column=8).value == "=F5*G5")
+_s = load_workbook(_xlsx)["Summen"]
+pruefe("Summen-Blatt: LV-Summe netto nur aus oberster Gruppe",
+       _s.cell(row=2, column=3).value == "=Positionen!H2"
+       and _s.cell(row=4, column=3).value == "=SUM(C2)")
+_d83.unlink(missing_ok=True)
+_xlsx.unlink(missing_ok=True)
+
 print()
 if FEHLER:
     print(f"{len(FEHLER)} FEHLER:")
