@@ -710,7 +710,7 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
     # Blatt 2: Positionen ------------------------------------------------------
     ws = wb.create_sheet("Positionen")
     kopf = [
-        "Pos.-Nr.", "Ebene", "Typ", "Positionstyp", "Kurztext", "Einheit",
+        "Pos.-Nr.", "Positionstyp", "Kurztext", "Einheit",
         "Menge", "Einzelpreis (EUR)", "Gesamtpreis (EUR)", "Langtext",
     ]
     ws.append(kopf)
@@ -724,8 +724,6 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
         gp = pos.gp_berechnet
         ws.append([
             pos.pos_nr,
-            pos.ebene,
-            pos.typ,
             (pos.pos_typ or "N - Normalposition") if pos.typ == "Position" else "",
             pos.kurztext,
             pos.einheit,
@@ -740,11 +738,11 @@ def schreibe_excel(doc: GaebDokument, ziel: Path) -> None:
                 cell.fill = GROUP_FILL
                 cell.font = SUM_FONT
         elif pos.typ == "Position":
+            ws.cell(row=row_idx, column=5).number_format = "#,##0.00"
+            ws.cell(row=row_idx, column=6).number_format = "#,##0.0000"
             ws.cell(row=row_idx, column=7).number_format = "#,##0.00"
-            ws.cell(row=row_idx, column=8).number_format = "#,##0.0000"
-            ws.cell(row=row_idx, column=9).number_format = "#,##0.00"
 
-    breiten = [12, 8, 12, 17, 55, 8, 12, 16, 16, 50]
+    breiten = [12, 17, 55, 8, 12, 16, 16, 50]
     for idx, width in enumerate(breiten, start=1):
         ws.column_dimensions[get_column_letter(idx)].width = width
     ws.freeze_panes = "A2"
@@ -1175,7 +1173,7 @@ def main(argv: Iterable[str] | None = None) -> int:
         print("Automatische Analyse der Datei:", file=sys.stderr)
         _diagnose(eingabe)
     print(f"Fertig: {ziel} ({n} Positionen, {len(doc.positionen)} Zeilen)")
-    if interaktiv:
+    if interaktiv and n == 0:
         _warten_bei_doppelklick()
     return 0
 

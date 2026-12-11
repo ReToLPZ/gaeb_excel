@@ -79,7 +79,7 @@ python gaeb2excel.py ./gaeb_ordner -o ./excel_ergebnisse
 Pro Quelldatei entsteht eine Arbeitsmappe mit drei Blättern:
 
 1. **Projektinfo** – Projekt, Umfang, Baustelle, Adresse, Auftraggeber, GAEB-Version/-Phase
-2. **Positionen** – Pos.-Nr., Ebene, Typ (Position/Gruppe/Gewerk), Kurztext, Einheit,
+2. **Positionen** – Pos.-Nr., Positionstyp (N/E/M/P …), Kurztext, Einheit,
    Menge, Einzelpreis, Gesamtpreis, Langtext (mit Filter und Fixierung der Kopfzeile)
 3. **Summen** – alle Positionen mit Gesamtpreis und Gesamtsumme
 
